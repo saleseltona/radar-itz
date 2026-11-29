@@ -8,3 +8,7 @@ mcp_config.json
 # SQLite em modo WAL
 *.db-wal
 *.db-shm
+
+# Gerados em tempo de execução (o Render começa vazio; clipping e CSV são montados a partir do banco)
+output/
+data/*.db

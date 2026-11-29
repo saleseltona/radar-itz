@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 from src.url_segura import motivo_url_nao_publica
 from src.config import ANA_ESTACAO_IMPERATRIZ_CODIGO, FONTES_CSV_PATH, OUTPUT_DIR
+from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
 
 from src.rotas.comum import (
@@ -120,8 +121,8 @@ class RotasPautas:
         self.send_json_response(stats)
 
     def _get_clipping(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
-        clipping_file = OUTPUT_DIR / "clipping_do_dia.md"
-        if clipping_file.exists():
+        clipping_file = garantir_clipping(db, OUTPUT_DIR)
+        if clipping_file is not None:
             raw = clipping_file.read_text(encoding="utf-8").encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/markdown; charset=utf-8")

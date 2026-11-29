@@ -1,10 +1,27 @@
+# Serviço que está no ar: https://radar-itz-web.onrender.com (deploy automático a cada commit na main).
+# Segredos (RADAR_ADMIN_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, INSTAGRAM_*) ficam só no
+# painel do Render: aqui aparecem com sync: false, sem valor.
 services:
   - type: web
-    name: radar-pautas-imperatriz
-    env: python
+    name: radar-itz-web
+    runtime: python
+    region: oregon
+    plan: free
+    branch: main
+    autoDeploy: true
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
-    plan: free
+    healthCheckPath: /health
     envVars:
       - key: PORT
         value: 10000
+      - key: RADAR_ADMIN_TOKEN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: INSTAGRAM_GRAPH_TOKEN
+        sync: false
+      - key: INSTAGRAM_BUSINESS_ACCOUNT_ID
+        sync: false

@@ -38,6 +38,7 @@ from src.config import (
 from src.database import RadarDatabase, get_database
 from src.fiorilli_client import FiorilliClient
 from src.pncp_client import PncpClient
+from src.report_generator import garantir_clipping
 from src.pncp_sync import CursorInvalido, SyncEmAndamento, executar_lote
 from src.rotas.comum import (
     ADMIN_TOKEN_ENV,
@@ -321,8 +322,8 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
 
         # 1.2 Visualizar Clipping
         if path in ("/clipping", "/clipping.html"):
-            clipping_file = OUTPUT_DIR / "clipping_do_dia.md"
-            if clipping_file.exists():
+            clipping_file = garantir_clipping(db, OUTPUT_DIR)
+            if clipping_file is not None:
                 text = clipping_file.read_text(encoding="utf-8")
                 html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
