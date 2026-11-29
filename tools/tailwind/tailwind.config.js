@@ -4,6 +4,7 @@ module.exports = {
   "content": { "relative": true, "files": [
     "../../static/stitch_dashboard.html",
     "../../static/*.js",
+    "../../static/painel/*.js",
     "../../src/web_server.py"
   ] },
   "darkMode": "class",

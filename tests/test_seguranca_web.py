@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.database import RadarDatabase
 import src.web_server as web_server
 from src.web_server import ADMIN_TOKEN_ENV, LimiteTentativas, RadarAPIHandler, resolve_static_file
+from tests.painel_fonte import painel_completo
 
 JSON_HEADERS = {"Content-Type": "application/json"}
 
@@ -122,7 +123,8 @@ class TestSegurancaWeb(unittest.TestCase):
     def test_painel_nao_interpola_dados_crus_em_onclick_nem_em_links(self) -> None:
         import re
 
-        html = (Path(web_server.STATIC_DIR) / "stitch_dashboard.html").read_text(encoding="utf-8")
+        html = painel_completo()
+        self.assertIn("function safeUrl", html)
         # Dentro de onclick, escapeHtml entre aspas simples é decodificado antes do JS: use jsArg.
         self.assertIsNone(re.search(r"onclick=\"[^\"]*'\$\{escapeHtml\(", html))
         # Todo href/src vindo de dados passa por safeUrl (bloqueia javascript:).

@@ -8,7 +8,7 @@
  * As respostas da API não passam por aqui: o último carregamento da aba
  * Transparência fica no próprio aparelho (radar_transp_mobile.js), com "dados de [data/hora]".
  */
-var CACHE = 'radar-shell-v5';
+var CACHE = 'radar-shell-v6';
 var CDN = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 self.addEventListener('install', function () { self.skipWaiting(); });

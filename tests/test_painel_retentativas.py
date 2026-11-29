@@ -12,11 +12,12 @@ import subprocess
 import unittest
 from pathlib import Path
 from typing import Any, List
+from tests.painel_fonte import painel_completo
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 
-def _extrair(fonte: str, nome: str, indent: str = "    ", prefixo: str = "function ") -> str:
+def _extrair(fonte: str, nome: str, indent: str = "", prefixo: str = "function ") -> str:
     m = re.search(
         r"^" + indent + r"(?:async )?" + prefixo + re.escape(nome) + r"\(.*?\n" + indent + r"}\n",
         fonte,
@@ -41,7 +42,7 @@ def _node(script: str) -> Any:
 
 @unittest.skipUnless(shutil.which("node"), "node não instalado")
 class TestPainelPncpRetentativas(unittest.TestCase):
-    html = (STATIC / "stitch_dashboard.html").read_text(encoding="utf-8")
+    html = painel_completo()
 
     def _base(self) -> str:
         partes = [
@@ -132,7 +133,7 @@ async function pncpFetch(url, opts) {
 
 @unittest.skipUnless(shutil.which("node"), "node não instalado")
 class TestVarreduraSegundoPlano(unittest.TestCase):
-    html = (STATIC / "stitch_dashboard.html").read_text(encoding="utf-8")
+    html = painel_completo()
 
     def _esperar(self, respostas: List[Any]) -> Any:
         base = "\n".join([

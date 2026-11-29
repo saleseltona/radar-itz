@@ -21,6 +21,7 @@ from unittest import mock
 from src.database import RadarDatabase
 from src.pncp_client import PncpClient
 from src.pncp_sync import TAMANHO_PAGINA, SyncEmAndamento, executar_lote, tem_proxima_pagina
+from tests.painel_fonte import painel_completo
 
 HOJE = date(2025, 3, 15)  # plano curto: jan–mar/2025 × 2 órgãos = 6 janelas
 ORGAOS = [
@@ -553,10 +554,10 @@ class TestFrontendRespostaNaoJson(unittest.TestCase):
     """Executa parsePncpSyncResponse (extraída do dashboard) no Node, sem navegador e sem rede."""
 
     def _run(self, status: int, ok: bool, text: str) -> Dict[str, Any]:
-        html = (Path(__file__).resolve().parent.parent / "static" / "stitch_dashboard.html").read_text(encoding="utf-8")
+        html = painel_completo()
         funcs = []
         for name in ("describePncpHttpFailure", "parsePncpSyncResponse"):
-            m = re.search(r"    function " + name + r"\(.*?\n    }\n", html, re.S)
+            m = re.search(r"^function " + name + r"\(.*?\n}\n", html, re.S | re.M)
             self.assertIsNotNone(m, name)
             funcs.append(m.group(0))
         script = "\n".join(funcs) + (
