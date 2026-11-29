@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +29,71 @@ TransportFn = Callable[
     [str, str, Dict[str, str], Optional[bytes], int],
     Tuple[int, Dict[str, str], bytes],
 ]
+
+
+# Tabelas pequenas lidas inteiras a cada pedido do painel: guardadas por pouco tempo e
+# descartadas a cada gravação feita por este processo (o único que grava no Render).
+TABELAS_COM_CACHE = frozenset({
+    "pncp_contratos",
+    "pncp_retificacoes",
+    "pncp_ignorados",
+    "pautas",
+    "pautas_arquivadas",
+    "fontes",
+    "pendencias_apuracao",
+})
+
+
+def _ttl_cache_padrao() -> float:
+    try:
+        return max(0.0, float(os.environ.get("RADAR_SUPABASE_CACHE_S", "60")))
+    except ValueError:
+        return 60.0
+
+
+class CacheTabelas:
+    """Leituras inteiras de tabelas por (url, tabela, parâmetros), com prazo curto.
+
+    Cada gravação numa tabela avança a geração dela: uma leitura que começou antes
+    da gravação não é guardada, então o painel nunca volta a mostrar o dado velho.
+    """
+
+    def __init__(self, ttl: Optional[float] = None, relogio: Callable[[], float] = time.monotonic) -> None:
+        self.ttl = _ttl_cache_padrao() if ttl is None else float(ttl)
+        self.relogio = relogio
+        self._lock = threading.Lock()
+        self._itens: Dict[Tuple[Any, ...], Tuple[float, List[Dict[str, Any]]]] = {}
+        self._geracao: Dict[Tuple[str, str], int] = {}
+
+    def obter(
+        self, base: str, tabela: str, params: Optional[Dict[str, str]], ler: Callable[[], List[Dict[str, Any]]]
+    ) -> List[Dict[str, Any]]:
+        if self.ttl <= 0:
+            return ler()
+        chave = (base, tabela, tuple(sorted((params or {}).items())))
+        with self._lock:
+            item = self._itens.get(chave)
+            if item is not None and self.relogio() - item[0] < self.ttl:
+                return [dict(r) for r in item[1]]
+            geracao = self._geracao.get((base, tabela), 0)
+        rows = ler()
+        with self._lock:
+            if self._geracao.get((base, tabela), 0) == geracao:
+                self._itens[chave] = (self.relogio(), [dict(r) for r in rows])
+        return rows
+
+    def invalidar(self, base: str, tabela: Optional[str] = None) -> None:
+        with self._lock:
+            tabelas = {t for (b, t) in self._geracao if b == base} | {t for (b, t, _) in self._itens if b == base}
+            if tabela is not None:
+                tabelas = {tabela}
+            for t in tabelas:
+                self._geracao[(base, t)] = self._geracao.get((base, t), 0) + 1
+            for chave in [k for k in self._itens if k[0] == base and k[1] in tabelas]:
+                del self._itens[chave]
+
+
+CACHE_TABELAS = CacheTabelas()
 
 
 class SupabaseError(RuntimeError):
@@ -65,6 +133,7 @@ class SupabaseRestClient:
         api_key: str,
         timeout: int = 20,
         transport: Optional[TransportFn] = None,
+        cache: Optional[CacheTabelas] = None,
     ) -> None:
         url_clean = (url or "").strip().rstrip("/")
         key_clean = (api_key or "").strip()
@@ -77,6 +146,8 @@ class SupabaseRestClient:
         self.api_key = key_clean
         self.timeout = int(timeout)
         self.transport: TransportFn = transport or _default_urllib_transport
+        # Transporte real usa o cache do processo; testes com transporte falso só usam o que passarem.
+        self.cache: Optional[CacheTabelas] = cache if cache is not None else (CACHE_TABELAS if transport is None else None)
 
     def _request(
         self,
@@ -87,6 +158,23 @@ class SupabaseRestClient:
         extra_headers: Optional[Dict[str, str]] = None,
     ) -> Tuple[int, Dict[str, str], bytes]:
         clean_path = table_or_path.lstrip("/")
+        if method != "GET" and self.cache is not None:
+            tabela = clean_path.split("?", 1)[0]
+            self.cache.invalidar(self.base_url, None if tabela.startswith("rpc/") else tabela)
+            try:
+                return self._request_sem_cache(method, clean_path, params, payload, extra_headers)
+            finally:
+                self.cache.invalidar(self.base_url, None if tabela.startswith("rpc/") else tabela)
+        return self._request_sem_cache(method, clean_path, params, payload, extra_headers)
+
+    def _request_sem_cache(
+        self,
+        method: str,
+        clean_path: str,
+        params: Optional[Dict[str, str]],
+        payload: Any,
+        extra_headers: Optional[Dict[str, str]],
+    ) -> Tuple[int, Dict[str, str], bytes]:
         full_url = f"{self.rest_url}/{clean_path}"
         if params:
             qs = urllib.parse.urlencode(params, safe="(),.*:")
@@ -133,6 +221,19 @@ class SupabaseRestClient:
         params: Optional[Dict[str, str]] = None,
         fetch_all: bool = True,
         page_size: int = 1000,
+    ) -> List[Dict[str, Any]]:
+        if fetch_all and self.cache is not None and table in TABELAS_COM_CACHE:
+            return self.cache.obter(
+                self.base_url, table, params, lambda: self._select(table, params, fetch_all, page_size)
+            )
+        return self._select(table, params, fetch_all, page_size)
+
+    def _select(
+        self,
+        table: str,
+        params: Optional[Dict[str, str]],
+        fetch_all: bool,
+        page_size: int,
     ) -> List[Dict[str, Any]]:
         if not fetch_all:
             _, _, data = self._request("GET", table, params=params)
@@ -327,6 +428,16 @@ class SupabaseDatabase:
                 "resumo_json": json.dumps(resumo or {}, ensure_ascii=False),
             },
         )
+
+    def resumo_execucoes(self) -> Tuple[int, str]:
+        """Total de execuções e horário da última, sem baixar a tabela inteira."""
+        total = self.client.count("execucoes", params={"select": "id_execucao"})
+        ultima = self.client.select(
+            "execucoes",
+            params={"select": "data_horario", "order": "data_horario.desc", "limit": "1"},
+            fetch_all=False,
+        )
+        return total, str((ultima[0] if ultima else {}).get("data_horario") or "")
 
     def get_all_execucoes(self) -> List[Dict[str, Any]]:
         rows = self.client.select("execucoes", params={"order": "data_horario.asc"})

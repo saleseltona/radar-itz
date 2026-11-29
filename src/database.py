@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from src.config import DB_PATH, is_supabase_configured
 from src.pncp_analytics import (
@@ -987,6 +987,12 @@ class RadarDatabase:
                 """
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def resumo_execucoes(self) -> Tuple[int, str]:
+        """Total de execuções e horário da última, sem carregar todas as linhas."""
+        with self.connect() as conn:
+            total, ultima = conn.execute("SELECT COUNT(*), MAX(data_horario) FROM execucoes").fetchone()
+            return int(total or 0), str(ultima or "")
 
     def get_all_execucoes(self) -> List[Dict[str, Any]]:
         with self.connect() as conn:

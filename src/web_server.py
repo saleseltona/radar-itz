@@ -1176,7 +1176,7 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
         if path == "/api/stats":
             pautas = db.get_all_pautas(incluir_arquivadas=False)
             pautas_arquivadas = db.get_all_pautas_arquivadas()
-            execucoes = db.get_all_execucoes()
+            total_execucoes, ultima_execucao = db.resumo_execucoes()
             fontes = db.get_all_fontes()
             pendencias = db.get_all_pendencias()
             pncp_resumo = db.get_pncp_resumo()
@@ -1202,8 +1202,8 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                     if p.get("prioridade") == "Emergência" or p.get("emergencia_sinalizada")
                 ),
                 "em_apuracao": sum(1 for p in pautas if p.get("nivel_verificacao") != "Confirmado"),
-                "total_execucoes": len(execucoes),
-                "ultima_execucao": execucoes[-1]["data_horario"] if execucoes else "",
+                "total_execucoes": total_execucoes,
+                "ultima_execucao": ultima_execucao,
                 "total_fontes": len(fontes),
                 "total_pendencias": len(pendencias),
                 "pautas_48h": pautas_48h,
