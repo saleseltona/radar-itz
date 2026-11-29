@@ -4,48 +4,48 @@
  * apenas em telas de até 768px com a aba Transparência aberta. O desktop não muda.
  */
 #mt-app, .mt-layer {
-  --mt-blue: #004deb;
+  --mt-blue: #17181b;
   --mt-blue-ink: #ffffff;
-  --mt-bg: #f2f4f8;
+  --mt-bg: #f5f3ee;
   --mt-card: #ffffff;
-  --mt-ink: #191c1e;
-  --mt-ink-2: #434656;
-  --mt-line: #e1e2e5;
-  --mt-track: #e7e8eb;
-  --mt-accent: #0041ca;
-  --mt-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 2px 8px rgba(16, 24, 40, .06);
+  --mt-ink: #17181b;
+  --mt-ink-2: #55575e;
+  --mt-line: #e2ddd2;
+  --mt-track: #e9e5dc;
+  --mt-accent: #c43d10;
+  --mt-shadow: 0 0 0 1px rgba(23, 24, 27, .06), 0 1px 0 rgba(23, 24, 27, .04);
   --mt-ok-bg: #dcfce7; --mt-ok-ink: #14532d; --mt-ok-bar: #15803d;
   --mt-rev-bg: #fef3c7; --mt-rev-ink: #713f12; --mt-rev-bar: #b45309;
   --mt-att-bg: #fee2e2; --mt-att-ink: #7f1d1d; --mt-att-bar: #b91c1c;
-  --mt-inc-bg: #e5e7eb; --mt-inc-ink: #374151; --mt-inc-bar: #6b7280;
-  --mt-neu-bg: #e0e7ff; --mt-neu-ink: #1e3a8a; --mt-neu-bar: #0041ca;
+  --mt-inc-bg: #e9e5dc; --mt-inc-ink: #44474f; --mt-inc-bar: #85868c;
+  --mt-neu-bg: #fbe4d8; --mt-neu-ink: #8a2b07; --mt-neu-bar: #c43d10;
   --mt-top-h: 56px;
   --mt-years-h: 52px;
   --mt-nav-h: 64px;
   --mt-safe-top: env(safe-area-inset-top, 0px);
   --mt-safe-bottom: env(safe-area-inset-bottom, 0px);
   --mt-dur: 200ms;
-  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.45;
   color: var(--mt-ink);
   -webkit-tap-highlight-color: transparent;
 }
 #mt-app[data-theme="dark"], .mt-layer[data-theme="dark"] {
-  --mt-blue: #0b2f8a;
-  --mt-bg: #0f1115;
-  --mt-card: #1a1d23;
+  --mt-blue: #0d0e10;
+  --mt-bg: #111214;
+  --mt-card: #1b1c1f;
   --mt-ink: #eceef3;
   --mt-ink-2: #b4b8c5;
-  --mt-line: #2c3039;
-  --mt-track: #2c3039;
-  --mt-accent: #9fb4ff;
+  --mt-line: #2d2e32;
+  --mt-track: #2d2e32;
+  --mt-accent: #ff8a5c;
   --mt-shadow: 0 1px 2px rgba(0, 0, 0, .4);
   --mt-ok-bg: #12351f; --mt-ok-ink: #a7f3c0; --mt-ok-bar: #34d399;
   --mt-rev-bg: #3b2a08; --mt-rev-ink: #fcd98a; --mt-rev-bar: #f59e0b;
   --mt-att-bg: #3f1414; --mt-att-ink: #fecaca; --mt-att-bar: #f87171;
   --mt-inc-bg: #2b2f36; --mt-inc-ink: #d1d5db; --mt-inc-bar: #9ca3af;
-  --mt-neu-bg: #1c2a55; --mt-neu-ink: #c7d2fe; --mt-neu-bar: #9fb4ff;
+  --mt-neu-bg: #3a1a0e; --mt-neu-ink: #ffcbb3; --mt-neu-bar: #ff8a5c;
 }
 
 #mt-app { display: none; }
@@ -58,8 +58,8 @@
 .mt-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (max-width: 768px) {
-  body.mt-on { background: var(--mt-page-bg, #f2f4f8); }
-  body.mt-on.mt-dark { --mt-page-bg: #0f1115; }
+  body.mt-on { background: var(--mt-page-bg, #f5f3ee); }
+  body.mt-on.mt-dark { --mt-page-bg: #111214; }
   body.mt-on #app-main-wrap,
   body.mt-on #app-sidebar,
   body.mt-on #sidebar-backdrop,
@@ -86,16 +86,16 @@
   transition: background-color var(--mt-dur) ease, transform 150ms ease;
 }
 .mt-ib:active { background: rgba(255, 255, 255, .22); transform: scale(.94); }
-.mt-ib:focus-visible, .mt-tap:focus-visible, .mt-chip:focus-visible, .mt-tab:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+.mt-ib:focus-visible, .mt-tap:focus-visible, .mt-chip:focus-visible, .mt-tab:focus-visible { outline: 3px solid #ff8a5c; outline-offset: 2px; }
 .mt-ib .material-symbols-outlined { font-size: 24px; }
-.mt-dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 99px; background: #ff5449; box-shadow: 0 0 0 2px var(--mt-blue); }
+.mt-dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 99px; background: #ff6a3d; box-shadow: 0 0 0 2px var(--mt-blue); }
 .mt-search { display: flex; align-items: center; gap: 4px; padding: 0 6px 8px 12px; }
 .mt-search[hidden] { display: none; }
 .mt-search input {
   flex: 1; height: 44px; border-radius: 999px; border: 0; padding: 0 16px;
   font-size: 16px; background: #ffffff; color: #191c1e;
 }
-.mt-search input:focus { outline: 3px solid #ffd166; outline-offset: 1px; }
+.mt-search input:focus { outline: 3px solid #ff8a5c; outline-offset: 1px; }
 
 /* ---------- Chips de exercício ---------- */
 .mt-years {
@@ -331,3 +331,10 @@
   }
   .mt-skel::after { display: none; }
 }
+
+/* ---------- Camada "redação": títulos serifados e mastro em tinta ---------- */
+.mt-title strong, .mt-h2, .mt-sheet-head h2 { font-family: "Newsreader", Georgia, serif; font-weight: 600; letter-spacing: -.015em; }
+.mt-title strong { font-size: 20px; }
+.mt-h2 { font-size: 21px; }
+.mt-sheet-head h2 { font-size: 21px; }
+.mt-top { box-shadow: none; border-bottom: 1px solid rgba(255, 255, 255, .06); }

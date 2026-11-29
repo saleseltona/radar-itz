@@ -64,7 +64,7 @@
     p.setAttribute('role', 'dialog');
     p.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;max-width:420px;margin:0 auto;z-index:9999;' +
       'background:#fff;color:#191c1e;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:16px 18px;' +
-      'font:14px/1.45 "Plus Jakarta Sans",system-ui,sans-serif';
+      'font:14px/1.45 "Geist",system-ui,sans-serif';
     p.innerHTML = html + '<div style="text-align:right;margin-top:10px">' +
       '<button type="button" data-acao="fechar" style="padding:8px 14px;border-radius:999px;background:#edeef1;font-weight:600">Fechar</button></div>';
     p.addEventListener('click', function (ev) {
