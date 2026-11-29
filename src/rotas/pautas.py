@@ -1,0 +1,300 @@
+"""Rotas de pautas, fontes, clipping, estatísticas e telemetria.
+
+Métodos do RadarAPIHandler (src/web_server.py), que confere token, limite e banco antes de chamar.
+"""
+from __future__ import annotations
+
+import os
+from datetime import datetime
+from typing import Any, Dict, List
+
+from src.url_segura import motivo_url_nao_publica
+from src.config import ANA_ESTACAO_IMPERATRIZ_CODIGO, FONTES_CSV_PATH, OUTPUT_DIR
+from src.source_manager import SourceManager
+
+from src.rotas.comum import (
+    CAMPOS_FORA_DO_PAINEL,
+    PRIORIDADES_FONTE,
+    _texto_curto,
+    paginar_lista,
+)
+
+ROTAS_GET = {
+    "/api/pautas": "_get_pautas",
+    "/api/pautas/arquivadas": "_get_pautas_arquivadas",
+    "/api/stats": "_get_stats",
+    "/api/clipping": "_get_clipping",
+    "/api/export/csv": "_get_export_csv",
+    "/export/pautas.csv": "_get_export_csv",
+    "/api/fontes": "_get_fontes",
+    "/api/pendencias": "_get_pendencias",
+    "/api/telemetria": "_get_telemetria",
+}
+
+ROTAS_POST = {
+    "/api/pautas/arquivar": "_post_pautas_arquivar",
+    "/api/pautas/arquivar-lote": "_post_pautas_arquivar_lote",
+    "/api/fontes": "_post_fontes",
+}
+
+
+class RotasPautas:
+    def _get_pautas(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Listar pautas (suporta ?sort=recentes|score, ?dias=N, ?arquivadas=hide|only|all)"""
+        sort_mode = query.get("sort", ["recentes"])[0]
+        dias_str = query.get("dias", ["0"])[0]
+        arq_mode = query.get("arquivadas", ["hide"])[0].strip().lower()
+        pautas = db.get_all_pautas(
+            order_by=sort_mode,
+            incluir_arquivadas=(arq_mode == "all"),
+            somente_arquivadas=(arq_mode == "only"),
+        )
+        try:
+            dias = int(dias_str)
+        except ValueError:
+            dias = 0
+        if dias > 0:
+            today = datetime.now().date()
+            filtradas = []
+            for p in pautas:
+                dt_str = (p.get("data_publicacao") or p.get("data_hora_coleta") or "")[:10]
+                try:
+                    d = datetime.strptime(dt_str, "%Y-%m-%d").date()
+                    if (today - d).days <= dias:
+                        filtradas.append(p)
+                except ValueError:
+                    pass
+            pautas = filtradas
+        if query.get("campos", [""])[0].strip().lower() == "painel":
+            pautas = [{k: v for k, v in p.items() if k not in CAMPOS_FORA_DO_PAINEL} for p in pautas]
+        limite_str = query.get("limite", [""])[0].strip()
+        if limite_str:
+            self.send_json_response(paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str))
+            return
+        self.send_json_response(pautas)
+
+    def _get_pautas_arquivadas(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        self.send_json_response(db.get_all_pautas_arquivadas())
+
+    def _get_stats(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Estatísticas consolidadas"""
+        pautas = db.get_all_pautas(incluir_arquivadas=False)
+        pautas_arquivadas = db.get_all_pautas_arquivadas()
+        total_execucoes, ultima_execucao = db.resumo_execucoes()
+        fontes = db.get_all_fontes()
+        pendencias = db.get_all_pendencias()
+        pncp_resumo = db.get_pncp_resumo()
+        today = datetime.now().date()
+        pautas_48h = 0
+        pautas_7d = 0
+        for p in pautas:
+            dt_str = (p.get("data_publicacao") or p.get("data_hora_coleta") or "")[:10]
+            try:
+                age = (today - datetime.strptime(dt_str, "%Y-%m-%d").date()).days
+                if age <= 2:
+                    pautas_48h += 1
+                if age <= 7:
+                    pautas_7d += 1
+            except ValueError:
+                pass
+        stats = {
+            "total_pautas": len(pautas),
+            "pautas_arquivadas": len(pautas_arquivadas),
+            "emergencias": sum(
+                1
+                for p in pautas
+                if p.get("prioridade") == "Emergência" or p.get("emergencia_sinalizada")
+            ),
+            "em_apuracao": sum(1 for p in pautas if p.get("nivel_verificacao") != "Confirmado"),
+            "total_execucoes": total_execucoes,
+            "ultima_execucao": ultima_execucao,
+            "total_fontes": len(fontes),
+            "total_pendencias": len(pendencias),
+            "pautas_48h": pautas_48h,
+            "pautas_7d": pautas_7d,
+            "total_contratos_pncp": pncp_resumo.get("total_contratos", 0),
+            "valor_total_pncp": pncp_resumo.get("valor_total_global", 0.0),
+            "por_ano_pncp": pncp_resumo.get("por_ano", {}),
+            "storage_backend": getattr(db, "backend_name", "sqlite"),
+        }
+        self.send_json_response(stats)
+
+    def _get_clipping(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        clipping_file = OUTPUT_DIR / "clipping_do_dia.md"
+        if clipping_file.exists():
+            raw = clipping_file.read_text(encoding="utf-8").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/markdown; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        else:
+            self.send_error(404, "Clipping não encontrado")
+
+    def _get_export_csv(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Exportar CSV"""
+        csv_file = OUTPUT_DIR / "pautas_novas.csv"
+        if not csv_file.exists():
+            pautas = db.get_all_pautas()
+            from src.exporter import CSVExporter
+
+            CSVExporter(db).export_pautas_novas(pautas)
+
+        data = csv_file.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="pautas_imperatriz.csv"')
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _get_fontes(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Fontes cadastradas"""
+        fontes = db.get_all_fontes()
+        self.send_json_response(fontes)
+
+    def _get_pendencias(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Dossiês / Pendências de apuração"""
+        pendencias = db.get_pendencias_detalhadas()
+        self.send_json_response(pendencias)
+
+    def _get_telemetria(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Telemetria honesta do Rio Tocantins (Estação ANA 23800000)"""
+        ana_token = os.environ.get("ANA_TELEMETRIA_TOKEN", "").strip()
+        pautas = db.get_all_pautas(order_by="recentes", incluir_arquivadas=False)
+        alertas_rio = []
+        for p in pautas:
+            txt = f"{p.get('titulo_jornalistico', '')} {p.get('resumo_3_linhas', '')} {p.get('bairros_locais_instituicoes', '')}".lower()
+            if any(k in txt for k in ("rio tocantins", "defesa civil", "alagamento", "inmet", "chuva", "enchente")):
+                alertas_rio.append(
+                    {
+                        "id_pauta": p.get("id_pauta", ""),
+                        "titulo_jornalistico": p.get("titulo_jornalistico", ""),
+                        "data_publicacao": p.get("data_publicacao", ""),
+                        "url_original": p.get("url_original", ""),
+                    }
+                )
+            if len(alertas_rio) >= 3:
+                break
+
+        self.send_json_response(
+            {
+                "estacao_codigo": ANA_ESTACAO_IMPERATRIZ_CODIGO,
+                "estacao_nome": "Estação Fluviométrica Imperatriz (Rio Tocantins)",
+                "configurada_api_ana": bool(ana_token),
+                "status": (
+                    "Credencial ANA detectada — consulte portal oficial para validação de série telemétrica."
+                    if ana_token
+                    else "Aguardando credencial ANA (ANA_TELEMETRIA_TOKEN)"
+                ),
+                "nivel_atual": None,
+                "nota_transparencia": (
+                    "A API automática do HidroWeb/ANA exige cadastro prévio via telemetria@ana.gov.br. "
+                    "Nenhum nível fictício é exibido sem leitura oficial autenticada."
+                ),
+                "url_oficial": "https://www.snirh.gov.br/hidrotelemetria/gerarGrafico.aspx",
+                "url_defesa_civil": "https://imperatriz.ma.gov.br/defesa-civil",
+                "alertas_locais": alertas_rio,
+            }
+        )
+
+    def _post_pautas_arquivar(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Arquivar ou restaurar pauta no feed e na capa do dia"""
+        id_pauta = str(body.get("id_pauta") or "").strip()
+        if not id_pauta:
+            self.send_json_response(
+                {"erro": "Informe id_pauta da pauta."},
+                status=400,
+            )
+            return
+
+        if bool(body.get("restaurar")):
+            restored = db.restaurar_pauta_arquivada(id_pauta)
+            if not restored:
+                self.send_json_response(
+                    {"erro": "Pauta não encontrada."},
+                    status=404,
+                )
+                return
+            self.send_json_response({"ok": True, "restaurado": True, "pauta": restored})
+            return
+
+        motivo = str(body.get("motivo") or "Arquivada pela redação").strip()
+        updated = db.arquivar_pauta(id_pauta, motivo)
+        if not updated:
+            self.send_json_response(
+                {"erro": "Pauta não encontrada no banco."},
+                status=404,
+            )
+            return
+        self.send_json_response({"ok": True, "arquivada": True, "pauta": updated})
+
+    def _post_pautas_arquivar_lote(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Arquivar ou restaurar várias pautas de uma vez ("Arquivar tudo" do feed)"""
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not any(str(i or "").strip() for i in ids):
+            self.send_json_response({"erro": "Informe ids (lista de id_pauta)."}, status=400)
+            return
+        if len(ids) > 200:
+            self.send_json_response({"erro": "No máximo 200 pautas por vez."}, status=400)
+            return
+        if bool(body.get("restaurar")):
+            feitas = db.restaurar_pautas_lote(ids)
+            self.send_json_response({"ok": True, "restauradas": feitas, "total": len(feitas)})
+            return
+        motivo = str(body.get("motivo") or "Arquivada pela redação").strip()
+        feitas = db.arquivar_pautas_lote(ids, motivo)
+        self.send_json_response({"ok": True, "arquivadas": feitas, "total": len(feitas)})
+
+    def _post_fontes(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Cadastrar nova fonte pela UI sem modificar código"""
+        nome = _texto_curto(body.get("nome"), 120)
+        tipo = _texto_curto(body.get("tipo"), 80) or "Portal Web"
+        url = str(body.get("url") or "").strip()
+        prioridade = _texto_curto(body.get("prioridade"), 20) or "Média"
+        temas = _texto_curto(body.get("temas"), 240) or "Imperatriz;notícias"
+
+        if not nome or len(url) > 500 or not SourceManager.validate_url(url):
+            self.send_json_response(
+                {"erro": "Informe nome válido e URL completa com http:// ou https://."},
+                status=400,
+            )
+            return
+        if prioridade not in PRIORIDADES_FONTE:
+            self.send_json_response(
+                {"erro": "Prioridade deve ser " + ", ".join(PRIORIDADES_FONTE) + "."}, status=400
+            )
+            return
+        motivo_url = motivo_url_nao_publica(url)
+        if motivo_url:
+            self.send_json_response({"erro": f"URL recusada: {motivo_url}."}, status=400)
+            return
+
+        sm = SourceManager(db, FONTES_CSV_PATH)
+        ok = sm.register_new_source(
+            nome=nome,
+            tipo=tipo,
+            url=url,
+            prioridade=prioridade,
+            temas=temas,
+            persist_csv=True,
+        )
+        if not ok:
+            self.send_json_response(
+                {"erro": "Não foi possível cadastrar a fonte informada."},
+                status=400,
+            )
+            return
+        self.send_json_response(
+            {
+                "ok": True,
+                "fonte": {
+                    "nome": nome,
+                    "tipo": tipo,
+                    "url": url,
+                    "prioridade": prioridade,
+                    "temas": temas,
+                },
+            },
+            status=201,
+        )
