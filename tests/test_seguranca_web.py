@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -25,7 +26,6 @@ class TestSegurancaWeb(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db = RadarDatabase(Path(self.temp_dir.name) / "seguranca.db")
         self._token_antes = os.environ.pop(ADMIN_TOKEN_ENV, None)
-        self.reidratacoes: List[str] = []
         self._limite_antes = web_server.LIMITE_TENTATIVAS_TOKEN
         web_server.LIMITE_TENTATIVAS_TOKEN = LimiteTentativas()
         self._render_antes = os.environ.pop("RENDER", None)
@@ -36,14 +36,6 @@ class TestSegurancaWeb(unittest.TestCase):
             @classmethod
             def get_db(cls) -> Any:
                 return test_case.db
-
-            def _apply_request_pautas_arquivadas(self, db: Any) -> int:
-                test_case.reidratacoes.append("pautas")
-                return 0
-
-            def _apply_request_pncp_retificacoes(self, db: Any) -> int:
-                test_case.reidratacoes.append("pncp")
-                return 0
 
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 return
@@ -227,16 +219,20 @@ class TestSegurancaWeb(unittest.TestCase):
                 )
                 self.assertEqual(status, 400)
 
-    def test_get_so_reidrata_estado_quando_autorizado(self) -> None:
-        self.call("GET", "/api/stats", {"X-Forwarded-For": "203.0.113.7"})
-        self.assertEqual(self.reidratacoes, [])
+    def test_get_nunca_grava_estado_vindo_do_navegador(self) -> None:
+        """O antigo modo sem servidor (estado em cabeçalho/cookie) saiu: GET só lê, mesmo com token."""
+        import base64
+        import json as _json
 
+        wire = base64.b64encode(_json.dumps({"P-X": {"a": 1}}).encode()).decode()
         os.environ[ADMIN_TOKEN_ENV] = "segredo-de-teste"
-        self.call("GET", "/api/stats", {"X-Radar-Token": "errado"})
-        self.assertEqual(self.reidratacoes, [])
-
-        self.call("GET", "/api/stats", {"X-Radar-Token": "segredo-de-teste"})
-        self.assertEqual(sorted(self.reidratacoes), ["pautas", "pncp"])
+        with mock.patch.object(self.db, "arquivar_pauta") as arq, \
+                mock.patch.object(self.db, "apply_pncp_retificacoes_batch") as ret:
+            for headers in ({"X-Pautas-Arquivadas": wire}, {"Cookie": f"radar_pautas_arq={wire}"}):
+                self.call("GET", "/api/stats", dict(headers, **{"X-Radar-Token": "segredo-de-teste"}))
+        arq.assert_not_called()
+        ret.assert_not_called()
+        self.assertFalse(hasattr(RadarAPIHandler, "_apply_request_pautas_arquivadas"))
 
     def test_options_nao_libera_outras_origens(self) -> None:
         status, headers, _ = self.call("OPTIONS", "/api/pautas/arquivar")
@@ -263,9 +259,6 @@ class TestSegurancaWeb(unittest.TestCase):
         # Durante o bloqueio nem o token certo passa daquele IP; outro IP segue normal.
         self.assertEqual(self._post_token("segredo-de-teste"), 429)
         self.assertEqual(self._post_token("segredo-de-teste", ip="198.51.100.10"), 400)
-        # GET com token também não reidrata estado durante o bloqueio.
-        self.call("GET", "/api/stats", {"X-Radar-Token": "segredo-de-teste"}, client_ip="198.51.100.9")
-        self.assertEqual(self.reidratacoes, [])
 
     def test_bloqueio_expira_depois_da_janela(self) -> None:
         agora = [1000.0]

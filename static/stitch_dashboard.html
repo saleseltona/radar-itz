@@ -1513,9 +1513,7 @@
     // Carregamento Inicial
     // ---------------------------
     async function loadAllData() {
-      syncPncpRetificacoesCookie();
-      syncPautasArquivadasCookie();
-      await syncLocalPncpRetificacoesToServer();
+      limparEstadoLegado();
       await Promise.all([
         loadPautasAndStats(),
         loadPncpSummary(),
@@ -1577,15 +1575,11 @@
     function updateHeroAndSidebarStats(stats) {
       if (stats.storage_backend) {
         currentStorageBackend = String(stats.storage_backend);
-        if (currentStorageBackend === 'supabase') {
-          syncPncpRetificacoesCookie();
-          syncPautasArquivadasCookie();
-        }
         const hdrPill = document.getElementById('header-pncp-pill');
         if (hdrPill) {
           hdrPill.title = currentStorageBackend === 'supabase'
             ? 'Persistência ativa: Supabase PostgreSQL (nuvem)'
-            : 'Persistência ativa: SQLite com sincronização stateless';
+            : 'Persistência ativa: SQLite local';
         }
       }
       archivedPautasCount = Number(stats.pautas_arquivadas || 0);
@@ -2317,7 +2311,6 @@
     // ---------------------------
     // Edição / Retificação de Contrato PNCP + Espelhamento localStorage
     // ---------------------------
-    const PNCP_RETIF_STORAGE_KEY = 'radar_itz_pncp_retificacoes';
 
     function parseBrlInput(raw) {
       if (raw === null || raw === undefined) return null;
@@ -2338,206 +2331,20 @@
       return Math.round(n * 100) / 100;
     }
 
-    function getSavedPncpRetificacoes() {
+    // Restos do antigo modo sem servidor (estado no navegador, enviado por cabeçalho/cookie).
+    // Hoje tudo fica no banco; isto só limpa o que ficou guardado em aparelhos antigos.
+    function limparEstadoLegado() {
+      ['radar_pautas_arq', 'radar_pncp_retif'].forEach(nome => {
+        if (document.cookie.indexOf(nome + '=') >= 0) document.cookie = nome + '=; path=/; max-age=0; SameSite=Lax';
+      });
       try {
-        const raw = localStorage.getItem(PNCP_RETIF_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-        }
+        localStorage.removeItem('radar_itz_pncp_retificacoes');
+        localStorage.removeItem('radar_itz_pautas_arquivadas');
       } catch (e) {}
-      return {};
-    }
-
-    function saveLocalPncpRetificacao(ctrl, valorCorrigido, justificativa) {
-      const map = getSavedPncpRetificacoes();
-      const prev = (map[ctrl] && typeof map[ctrl] === 'object') ? Object.assign({}, map[ctrl]) : {};
-      delete prev.r;
-      delete prev.restaurar;
-      prev.valor_corrigido = valorCorrigido;
-      prev.justificativa = justificativa || '';
-      prev.atualizado_em = new Date().toISOString();
-      map[ctrl] = prev;
-      try { localStorage.setItem(PNCP_RETIF_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function markLocalPncpRestauracao(ctrl) {
-      const map = getSavedPncpRetificacoes();
-      const prev = (map[ctrl] && typeof map[ctrl] === 'object') ? Object.assign({}, map[ctrl]) : {};
-      delete prev.valor_corrigido;
-      delete prev.v;
-      delete prev.justificativa;
-      delete prev.j;
-      prev.r = 1;
-      prev.atualizado_em = new Date().toISOString();
-      map[ctrl] = prev;
-      try { localStorage.setItem(PNCP_RETIF_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function saveLocalPncpIgnorado(ctrl, motivo) {
-      const map = getSavedPncpRetificacoes();
-      const prev = (map[ctrl] && typeof map[ctrl] === 'object') ? Object.assign({}, map[ctrl]) : {};
-      delete prev.u;
-      delete prev.designorar;
-      prev.i = 1;
-      prev.m = String(motivo || 'Contrato duplicado no PNCP').trim().slice(0, 80);
-      prev.atualizado_em = new Date().toISOString();
-      map[ctrl] = prev;
-      try { localStorage.setItem(PNCP_RETIF_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function markLocalPncpDesignorado(ctrl) {
-      const map = getSavedPncpRetificacoes();
-      const prev = (map[ctrl] && typeof map[ctrl] === 'object') ? Object.assign({}, map[ctrl]) : {};
-      delete prev.i;
-      delete prev.ignorar;
-      delete prev.m;
-      prev.u = 1;
-      prev.atualizado_em = new Date().toISOString();
-      map[ctrl] = prev;
-      try { localStorage.setItem(PNCP_RETIF_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function removeLocalPncpRetificacao(ctrl) {
-      const map = getSavedPncpRetificacoes();
-      delete map[ctrl];
-      try { localStorage.setItem(PNCP_RETIF_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function encodePncpRetificacoesWire() {
-      const map = getSavedPncpRetificacoes();
-      const entries = Object.entries(map).sort((a, b) =>
-        String((b[1] && b[1].atualizado_em) || '').localeCompare(String((a[1] && a[1].atualizado_em) || ''))
-      ).slice(0, 40);
-      const compact = {};
-      for (const [ctrl, item] of entries) {
-        if (!ctrl || !item || typeof item !== 'object') continue;
-        const obj = {};
-        if (item.i || item.ignorar) {
-          obj.i = 1;
-          const mot = String(item.m || item.motivo || '').trim().slice(0, 80);
-          if (mot && mot !== 'Contrato duplicado no PNCP') obj.m = mot;
-        } else if (item.u || item.designorar) {
-          obj.u = 1;
-        }
-        if (item.r || item.restaurar) {
-          obj.r = 1;
-        } else {
-          const val = parseBrlInput(item.valor_corrigido !== undefined ? item.valor_corrigido : item.v);
-          if (val !== null) {
-            obj.v = val;
-            const just = String(item.justificativa || item.j || '').trim().slice(0, 80);
-            if (just) obj.j = just;
-          }
-        }
-        if (Object.keys(obj).length) compact[ctrl] = obj;
-      }
-      if (!Object.keys(compact).length) return '';
-      try {
-        return btoa(unescape(encodeURIComponent(JSON.stringify(compact))));
-      } catch (e) {
-        return '';
-      }
-    }
-
-    const PAUTAS_ARQ_STORAGE_KEY = 'radar_itz_pautas_arquivadas';
-
-    function getSavedPautasArquivadas() {
-      try {
-        const raw = localStorage.getItem(PAUTAS_ARQ_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-        }
-      } catch (e) {}
-      return {};
-    }
-
-    function saveLocalPautaArquivada(idPauta, motivo) {
-      const map = getSavedPautasArquivadas();
-      map[idPauta] = {
-        a: 1,
-        m: String(motivo || 'Arquivada pela redação').trim().slice(0, 80),
-        atualizado_em: new Date().toISOString(),
-      };
-      try { localStorage.setItem(PAUTAS_ARQ_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function markLocalPautaRestaurada(idPauta) {
-      const map = getSavedPautasArquivadas();
-      map[idPauta] = { u: 1, atualizado_em: new Date().toISOString() };
-      try { localStorage.setItem(PAUTAS_ARQ_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
-    }
-
-    function encodePautasArquivadasWire() {
-      const map = getSavedPautasArquivadas();
-      const entries = Object.entries(map).sort((a, b) =>
-        String((b[1] && b[1].atualizado_em) || '').localeCompare(String((a[1] && a[1].atualizado_em) || ''))
-      ).slice(0, 60);
-      const compact = {};
-      for (const [pid, item] of entries) {
-        if (!pid || !item || typeof item !== 'object') continue;
-        if (item.a || item.arquivar) {
-          const obj = { a: 1 };
-          const mot = String(item.m || item.motivo || '').trim().slice(0, 80);
-          if (mot && mot !== 'Arquivada pela redação') obj.m = mot;
-          compact[pid] = obj;
-        } else if (item.u || item.restaurar) {
-          compact[pid] = { u: 1 };
-        }
-      }
-      if (!Object.keys(compact).length) return '';
-      try {
-        return btoa(unescape(encodeURIComponent(JSON.stringify(compact))));
-      } catch (e) {
-        return '';
-      }
-    }
-
-    function syncPautasArquivadasCookie() {
-      if (currentStorageBackend === 'supabase') {
-        document.cookie = 'radar_pautas_arq=; path=/; max-age=0; SameSite=Lax';
-        return '';
-      }
-      const wire = encodePautasArquivadasWire();
-      if (wire) {
-        document.cookie = 'radar_pautas_arq=' + encodeURIComponent(wire) + '; path=/; max-age=31536000; SameSite=Lax';
-      } else {
-        document.cookie = 'radar_pautas_arq=; path=/; max-age=0; SameSite=Lax';
-      }
-      return wire;
-    }
-
-    function syncPncpRetificacoesCookie() {
-      if (currentStorageBackend === 'supabase') {
-        document.cookie = 'radar_pncp_retif=; path=/; max-age=0; SameSite=Lax';
-        return '';
-      }
-      const wire = encodePncpRetificacoesWire();
-      if (wire) {
-        document.cookie = 'radar_pncp_retif=' + encodeURIComponent(wire) + '; path=/; max-age=31536000; SameSite=Lax';
-      } else {
-        document.cookie = 'radar_pncp_retif=; path=/; max-age=0; SameSite=Lax';
-      }
-      return wire;
     }
 
     function pncpFetch(url, options = {}) {
-      const headers = Object.assign({}, options.headers || {});
-      if (currentStorageBackend !== 'supabase') {
-        const wire = encodePncpRetificacoesWire();
-        if (wire && !headers['X-PNCP-Retificacoes']) {
-          headers['X-PNCP-Retificacoes'] = wire;
-        }
-        const arqWire = encodePautasArquivadasWire();
-        if (arqWire && !headers['X-Pautas-Arquivadas']) {
-          headers['X-Pautas-Arquivadas'] = arqWire;
-        }
-      }
-      return fetch(url, Object.assign({}, options, {
-        cache: 'no-store',
-        headers,
-      }));
+      return fetch(url, Object.assign({}, options, { cache: 'no-store' }));
     }
 
     function showPncpToast(message, isError = false, undoLabel = '', undoCallback = null) {
@@ -2651,10 +2458,6 @@
         try { data = await res.json(); } catch (e) {}
         if (!res.ok) throw new Error(data.erro || `HTTP ${res.status}`);
       }
-      if (currentStorageBackend !== 'supabase') {
-        ids.forEach(id => (arquivar ? saveLocalPautaArquivada(id, motivo) : markLocalPautaRestaurada(id)));
-        syncPautasArquivadasCookie();
-      }
     }
 
     async function arquivarPautas(ids, mensagem) {
@@ -2748,41 +2551,6 @@
       const id = currentOpenPautaId;
       closeModal('stitch-modal');
       if (p && p.arquivada) restaurarPautaArquivada(id); else arquivarPauta(id);
-    }
-
-    async function syncLocalPncpRetificacoesToServer() {
-      if (currentStorageBackend === 'supabase') return;
-      const map = getSavedPncpRetificacoes();
-      const lista = Object.entries(map)
-        .filter(([, v]) => v && typeof v === 'object' && !v.r && !v.restaurar && (v.valor_corrigido !== undefined || v.v !== undefined))
-        .map(([ctrl, v]) => ({
-          numero_controle_pncp: ctrl,
-          valor_corrigido: v.valor_corrigido !== undefined ? v.valor_corrigido : v.v,
-          justificativa: v.justificativa || v.j || '',
-        }));
-      const ignLista = Object.entries(map)
-        .filter(([, v]) => v && typeof v === 'object' && (v.i || v.ignorar))
-        .map(([ctrl, v]) => ({
-          numero_controle_pncp: ctrl,
-          motivo: v.m || v.motivo || 'Contrato duplicado no PNCP',
-        }));
-      if (!lista.length && !ignLista.length) return;
-      try {
-        const res = await pncpFetch('/api/pncp/retificacoes/sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ retificacoes: lista, ignorados: ignLista }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.storage_backend === 'supabase') {
-            currentStorageBackend = 'supabase';
-            syncPncpRetificacoesCookie();
-          }
-        }
-      } catch (e) {
-        console.warn('Aviso ao sincronizar retificações locais PNCP:', e);
-      }
     }
 
     function openPncpEditModal(ctrl) {
@@ -2895,10 +2663,6 @@
           alert(data.erro || 'Não foi possível salvar a retificação.');
           return;
         }
-        if (currentStorageBackend !== 'supabase') {
-          saveLocalPncpRetificacao(ctrl, val, just);
-          syncPncpRetificacoesCookie();
-        }
         if (data.contrato) pncpContractsCache[ctrl] = data.contrato;
         closeModal('pncp-edit-modal');
         await refreshAfterPncpEdit();
@@ -2925,10 +2689,6 @@
         if (!res.ok) {
           alert(data.erro || 'Não foi possível restaurar o valor original.');
           return;
-        }
-        if (currentStorageBackend !== 'supabase') {
-          markLocalPncpRestauracao(ctrl);
-          syncPncpRetificacoesCookie();
         }
         if (data.contrato) pncpContractsCache[ctrl] = data.contrato;
         closeModal('pncp-edit-modal');
@@ -2963,10 +2723,6 @@
           alert(data.erro || 'Não foi possível ignorar o contrato.');
           return false;
         }
-        if (currentStorageBackend !== 'supabase') {
-          saveLocalPncpIgnorado(ctrl, motivo);
-          syncPncpRetificacoesCookie();
-        }
         if (data.contrato) pncpContractsCache[ctrl] = data.contrato;
         await refreshAfterPncpEdit();
         showPncpToast('Contrato ignorado e removido dos totais!');
@@ -2996,10 +2752,6 @@
         if (!res.ok) {
           alert(data.erro || 'Não foi possível restaurar o contrato.');
           return;
-        }
-        if (currentStorageBackend !== 'supabase') {
-          markLocalPncpDesignorado(ctrl);
-          syncPncpRetificacoesCookie();
         }
         if (data.contrato) pncpContractsCache[ctrl] = data.contrato;
         await refreshAfterPncpEdit();

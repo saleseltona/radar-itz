@@ -574,8 +574,8 @@ class TestRadarPautasImperatriz(unittest.TestCase):
         self.assertEqual(len(est["alertas_auditoria"]["possiveis_erros_outliers"]), 1)  # CTRL-01 em CPF >= 500k
         self.assertGreaterEqual(est["alertas_auditoria"]["vencendo_em_60d"]["total_contratos"], 1)
 
-    def test_15_pncp_retificacao_stateless_header_e_cookie(self) -> None:
-        """Testa persistência stateless entre instâncias frias via header, cookie e Cache-Control: no-store."""
+    def test_15_pncp_retificacao_pelo_servidor_e_sem_estado_no_navegador(self) -> None:
+        """Retificação gravada pelo POST vale em todas as rotas; cabeçalho/cookie legado não grava mais."""
         from src.web_server import RadarAPIHandler
 
         cold_db_path = self.base_path / "cold_instance.db"
@@ -646,59 +646,50 @@ class TestRadarPautasImperatriz(unittest.TestCase):
                     parsed_headers[hk.strip().lower()] = hv.strip()
             return status, parsed_headers, body_bytes
 
-        wire_payload = {ctrl: {"v": 159984.0, "j": "Locação anual ajustada em contrato"}}
-        wire_b64 = base64.b64encode(json.dumps(wire_payload, ensure_ascii=False).encode("utf-8")).decode("ascii")
+        def post(req_path: str, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+            raw = json.dumps(payload).encode("utf-8")
+            st_p, _, body_p = dispatch(
+                "POST", req_path, {"Content-Type": "application/json", "Content-Length": str(len(raw))}, raw
+            )
+            return st_p, json.loads(body_p.decode("utf-8"))
 
-        # 1. Header em instância fria atualiza listagem, resumo e estatísticas e retorna Cache-Control: no-store
-        st, hdrs, body = dispatch("GET", "/api/pncp/contratos?ordem=maior_valor", {"X-PNCP-Retificacoes": wire_b64})
+        # 1. Retificação gravada no banco aparece na listagem, no resumo, nas estatísticas e no CSV
+        st_post, data_post = post(
+            "/api/pncp/retificar",
+            {"numero_controle_pncp": ctrl, "valor_corrigido": 159984.0, "justificativa": "Locação anual ajustada em contrato"},
+        )
+        self.assertEqual(st_post, 200, data_post)
+        st, hdrs, body = dispatch("GET", "/api/pncp/contratos?ordem=maior_valor", {})
         self.assertEqual(st, 200)
         self.assertIn("no-store", hdrs.get("cache-control", ""))
         contratos_json = json.loads(body.decode("utf-8"))
         self.assertTrue(contratos_json["items"][0]["retificado"])
         self.assertAlmostEqual(contratos_json["items"][0]["valor_global"], 159984.0)
 
-        st_res, hdrs_res, body_res = dispatch("GET", "/api/pncp/resumo", {"X-PNCP-Retificacoes": wire_b64})
+        st_res, _, body_res = dispatch("GET", "/api/pncp/resumo", {})
         self.assertEqual(st_res, 200)
-        self.assertIn("no-store", hdrs_res.get("cache-control", ""))
         self.assertAlmostEqual(json.loads(body_res.decode("utf-8"))["valor_total_global"], 159984.0)
 
-        st_est, _, body_est = dispatch("GET", "/api/pncp/estatisticas", {"X-PNCP-Retificacoes": wire_b64})
+        st_est, _, body_est = dispatch("GET", "/api/pncp/estatisticas", {})
         self.assertEqual(st_est, 200)
         self.assertAlmostEqual(json.loads(body_est.decode("utf-8"))["resumo_geral"]["valor_total_global"], 159984.0)
 
-        # 2. Export CSV lendo via Cookie em nova instância fria sem header
-        cold_db_2 = RadarDatabase(self.base_path / "cold_cookie.db")
-        cold_db_2.upsert_pncp_contrato(
-            {
-                "numero_controle_pncp": ctrl,
-                "orgao_cnpj": "06158455000116",
-                "orgao_sigla": "PMI",
-                "orgao_nome": "Município de Imperatriz",
-                "ano_contrato": 2026,
-                "fornecedor_nome": "Ruth Ribeiro Batista",
-                "objeto": "Locação de imóvel",
-                "valor_inicial": 159984000.0,
-                "valor_global": 159984000.0,
-                "valor_acumulado": 159984000.0,
-            }
-        )
-        _HarnessHandler.bound_db = cold_db_2
-        st_csv, hdrs_csv, body_csv = dispatch(
-            "GET",
-            "/api/pncp/export/csv",
-            {"Cookie": f"radar_pncp_retif={urllib.parse.quote(wire_b64)}"},
-        )
+        st_csv, hdrs_csv, body_csv = dispatch("GET", "/api/pncp/export/csv", {})
         self.assertEqual(st_csv, 200)
-        self.assertIn("no-store", hdrs_csv.get("cache-control", ""))
         csv_text = body_csv.decode("utf-8-sig")
         self.assertIn("159984.0", csv_text)
         self.assertNotIn("159984000.0;2026-", csv_text)
 
-        # 3. Tombstone de restauração reverte valor original no banco
+        # 2. O antigo modo sem servidor (estado em cabeçalho/cookie) não grava mais nada
         restore_b64 = base64.b64encode(json.dumps({ctrl: {"r": 1}}).encode("utf-8")).decode("ascii")
-        st_rst, _, body_rst = dispatch("GET", "/api/pncp/contratos", {"X-PNCP-Retificacoes": restore_b64})
+        dispatch("GET", "/api/pncp/contratos", {"X-PNCP-Retificacoes": restore_b64})
+        dispatch("GET", "/api/pncp/contratos", {"Cookie": f"radar_pncp_retif={urllib.parse.quote(restore_b64)}"})
+        self.assertTrue(json.loads(dispatch("GET", "/api/pncp/contratos", {})[2].decode("utf-8"))["items"][0]["retificado"])
+
+        # 3. Restaurar pelo POST volta ao valor original
+        st_rst, _ = post("/api/pncp/retificar", {"numero_controle_pncp": ctrl, "restaurar": True})
         self.assertEqual(st_rst, 200)
-        restored_item = json.loads(body_rst.decode("utf-8"))["items"][0]
+        restored_item = json.loads(dispatch("GET", "/api/pncp/contratos", {})[2].decode("utf-8"))["items"][0]
         self.assertFalse(restored_item["retificado"])
         self.assertAlmostEqual(restored_item["valor_global"], 159984000.0)
 
@@ -902,8 +893,6 @@ class TestRadarPautasImperatriz(unittest.TestCase):
         est = supa.get_pncp_estatisticas()
         self.assertEqual(est["resumo_geral"]["contratos_retificados"], 1)
 
-        # No modo Supabase, cabeçalhos legados são ignorados
-        self.assertEqual(supa.sync_pncp_retificacoes_from_request({ctrl_ruth: {"v": 999999.0}}), 0)
         self.assertAlmostEqual(supa.get_pncp_resumo()["valor_total_global"], 209984.0)
 
         # Fontes, pautas e erros
@@ -1065,8 +1054,8 @@ class TestRadarPautasImperatriz(unittest.TestCase):
                 else:
                     os.environ[k] = old
 
-    def test_19_pncp_ignorar_duplicado_sqlite_supabase_e_stateless(self) -> None:
-        """Testa ignorar e restaurar contratos duplicados no SQLite, HTTP stateless e Supabase."""
+    def test_19_pncp_ignorar_duplicado_sqlite_supabase_e_http(self) -> None:
+        """Testa ignorar e restaurar contratos duplicados no SQLite, HTTP e Supabase."""
         from scripts.supabase_sync import sync_sqlite_to_supabase
         from src.supabase_store import SupabaseDatabase, SupabaseRestClient
         from src.web_server import RadarAPIHandler
@@ -1143,7 +1132,7 @@ class TestRadarPautasImperatriz(unittest.TestCase):
         self.assertFalse(rest_local["ignorado"])
         self.assertEqual(self.db.query_pncp_contratos()["total"], 2)
 
-        # 3. Endpoints HTTP e persistência stateless via header X-PNCP-Retificacoes
+        # 3. Endpoints HTTP
         class _IgnHandler(RadarAPIHandler):
             bound_db = self.db
 
@@ -1190,25 +1179,20 @@ class TestRadarPautasImperatriz(unittest.TestCase):
         _, raw_ign_list = call_http("GET", "/api/pncp/ignorados", {})
         self.assertEqual(len(json.loads(raw_ign_list.decode("utf-8"))), 1)
 
-        # Instância fria sincroniza {"i": 1} e {"u": 1} via X-PNCP-Retificacoes
-        cold_db = RadarDatabase(self.base_path / "cold_ign.db")
-        cold_db.upsert_pncp_contratos_batch([c1, c2])
-        _IgnHandler.bound_db = cold_db
-
-        wire_ign = base64.b64encode(json.dumps({"DUP-02": {"i": 1, "m": "Duplicado"}}).encode("utf-8")).decode("ascii")
-        _, raw_cold = call_http("GET", "/api/pncp/contratos", {"X-PNCP-Retificacoes": wire_ign})
-        cold_json = json.loads(raw_cold.decode("utf-8"))
-        self.assertEqual(cold_json["total"], 1)
-        self.assertEqual(cold_json["total_ignorados"], 1)
-
+        # Cabeçalho do antigo modo sem servidor não mexe mais no banco
         wire_unign = base64.b64encode(json.dumps({"DUP-02": {"u": 1}}).encode("utf-8")).decode("ascii")
-        _, raw_cold_rest = call_http("GET", "/api/pncp/contratos", {"X-PNCP-Retificacoes": wire_unign})
-        cold_rest_json = json.loads(raw_cold_rest.decode("utf-8"))
-        self.assertEqual(cold_rest_json["total"], 2)
-        self.assertEqual(cold_rest_json["total_ignorados"], 0)
+        _, raw_legado = call_http("GET", "/api/pncp/contratos", {"X-PNCP-Retificacoes": wire_unign})
+        self.assertEqual(json.loads(raw_legado.decode("utf-8"))["total_ignorados"], 1)
 
-    def test_20_pautas_arquivar_restaurar_sqlite_supabase_e_stateless(self) -> None:
-        """Testa arquivar e restaurar pautas no SQLite, HTTP stateless, /api/stats e Supabase."""
+        st_rest, _ = call_http("POST", "/api/pncp/ignorar", {"Content-Type": "application/json"}, {"numero_controle_pncp": "DUP-02", "restaurar": True})
+        self.assertEqual(st_rest, 200)
+        _, raw_rest = call_http("GET", "/api/pncp/contratos", {})
+        rest_json = json.loads(raw_rest.decode("utf-8"))
+        self.assertEqual(rest_json["total"], 2)
+        self.assertEqual(rest_json["total_ignorados"], 0)
+
+    def test_20_pautas_arquivar_restaurar_sqlite_supabase_e_http(self) -> None:
+        """Testa arquivar e restaurar pautas no SQLite, HTTP, /api/stats e Supabase."""
         from scripts.supabase_sync import sync_sqlite_to_supabase
         from src.supabase_store import SupabaseDatabase, SupabaseRestClient
         from src.web_server import RadarAPIHandler
@@ -1277,7 +1261,7 @@ class TestRadarPautasImperatriz(unittest.TestCase):
         self.assertIsNotNone(rest_local)
         self.assertFalse(rest_local["arquivada"])
 
-        # 3. HTTP endpoints + persistência stateless via X-Pautas-Arquivadas
+        # 3. HTTP endpoints
         class _ArqHandler(RadarAPIHandler):
             bound_db = self.db
 
@@ -1328,20 +1312,15 @@ class TestRadarPautasImperatriz(unittest.TestCase):
         self.assertEqual(stats["total_pautas"], 1)
         self.assertEqual(stats["pautas_arquivadas"], 1)
 
-        # Instância fria sincroniza {"a": 1} e {"u": 1} via X-Pautas-Arquivadas
-        cold_db = RadarDatabase(self.base_path / "cold_arq.db")
-        cold_db.start_execution("EXEC-COLD-1", modo="manual")
-        cold_db.insert_pauta(p1, "EXEC-COLD-1")
-        cold_db.insert_pauta(p2, "EXEC-COLD-1")
-        _ArqHandler.bound_db = cold_db
-
-        wire_arq = base64.b64encode(json.dumps({"PAUTA-ARQ-1": {"a": 1, "m": "Antiga"}}).encode("utf-8")).decode("ascii")
-        _, raw_cold = call_http("GET", "/api/pautas", {"X-Pautas-Arquivadas": wire_arq})
-        self.assertEqual([p["id_pauta"] for p in json.loads(raw_cold.decode("utf-8"))], ["PAUTA-ARQ-2"])
-
+        # Cabeçalho do antigo modo sem servidor não restaura mais nada
         wire_un = base64.b64encode(json.dumps({"PAUTA-ARQ-1": {"u": 1}}).encode("utf-8")).decode("ascii")
-        _, raw_cold_rest = call_http("GET", "/api/pautas", {"X-Pautas-Arquivadas": wire_un})
-        self.assertEqual(len(json.loads(raw_cold_rest.decode("utf-8"))), 2)
+        _, raw_legado = call_http("GET", "/api/pautas", {"X-Pautas-Arquivadas": wire_un})
+        self.assertEqual([p["id_pauta"] for p in json.loads(raw_legado.decode("utf-8"))], ["PAUTA-ARQ-2"])
+
+        st_rest, _ = call_http("POST", "/api/pautas/arquivar", {"Content-Type": "application/json"}, {"id_pauta": "PAUTA-ARQ-1", "restaurar": True})
+        self.assertEqual(st_rest, 200)
+        _, raw_rest = call_http("GET", "/api/pautas", {})
+        self.assertEqual(len(json.loads(raw_rest.decode("utf-8"))), 2)
 
     def test_21_fiorilli_parsers_e_hierarquia_receitas(self) -> None:
         """Valida parsers PT-BR/negativos, normalizadores e detecção de raízes contábeis Fiorilli."""

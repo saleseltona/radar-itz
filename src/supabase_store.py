@@ -697,9 +697,6 @@ class SupabaseDatabase:
         rows.sort(key=lambda r: str(r.get("atualizado_em") or ""), reverse=True)
         return rows
 
-    def sync_pautas_arquivadas_from_request(self, overrides: Dict[str, Any]) -> int:
-        return 0
-
     def get_pautas_by_execution(self, id_execucao: str) -> List[Dict[str, Any]]:
         rows = self.client.select(
             "pautas",
@@ -1429,10 +1426,6 @@ class SupabaseDatabase:
         )
         rows.sort(key=lambda r: str(r.get("atualizado_em") or ""), reverse=True)
         return rows
-
-    def sync_pncp_retificacoes_from_request(self, overrides: Dict[str, Any]) -> int:
-        """No Supabase o banco centralizado é autoritativo; cabeçalhos legados são ignorados."""
-        return 0
 
     def _fetch_pncp_filtered(
         self,
