@@ -9,7 +9,7 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
@@ -19,6 +19,10 @@ from src.pncp_analytics import (
     classify_pncp_contrato,
     is_fornecedor_cpf,
 )
+
+# Execuções presas em EM_ANDAMENTO só são dadas como interrompidas depois deste tempo.
+# Uma coleta leva minutos; 6 h cobrem também o fuso diferente entre o PC (UTC-3) e o Render (UTC).
+IDADE_MINIMA_RECUPERACAO_S = 6 * 3600
 
 
 class RadarDatabase:
@@ -330,15 +334,21 @@ class RadarDatabase:
             if "imagem_capa" not in cols:
                 conn.execute("ALTER TABLE pautas ADD COLUMN imagem_capa TEXT DEFAULT ''")
 
-    def recover_interrupted_executions(self) -> int:
-        """Marca execuções anteriores que ficaram presas em EM_ANDAMENTO como INTERROMPIDA_RECUPERADA."""
+    def recover_interrupted_executions(self, idade_minima_s: float = IDADE_MINIMA_RECUPERACAO_S) -> int:
+        """Marca como INTERROMPIDA_RECUPERADA as execuções presas em EM_ANDAMENTO há mais de `idade_minima_s`.
+
+        A idade mínima evita marcar uma coleta que ainda está rodando em outro processo (ex.: o PC
+        gravando no mesmo Supabase que o Render) e cobre a diferença de fuso entre as máquinas.
+        """
+        limite = (datetime.now() - timedelta(seconds=max(0.0, idade_minima_s))).isoformat(timespec="seconds")
         with self.connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE execucoes
                 SET situacao_execucao = 'INTERROMPIDA_RECUPERADA'
-                WHERE situacao_execucao = 'EM_ANDAMENTO'
-                """
+                WHERE situacao_execucao = 'EM_ANDAMENTO' AND data_horario < ?
+                """,
+                (limite,),
             )
             return cur.rowcount
 
