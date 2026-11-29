@@ -1296,6 +1296,7 @@ def build_cruzamento_fornecedores(
     corte_sem_pncp: float = 100000.0,
     pncp_cobertura: Optional[Dict[str, Any]] = None,
     pncp_sync_error: Optional[str] = None,
+    sem_paginacao: bool = False,
 ) -> Dict[str, Any]:
     """Cruza fornecedores (CNPJ/CPF) entre PNCP, Contratos Fiorilli e Pagamentos Reais.
 
@@ -1503,6 +1504,8 @@ def build_cruzamento_fornecedores(
 
     pagina = max(1, int(pagina))
     limite = max(1, min(200, int(limite)))
+    if sem_paginacao:  # exportação CSV: a lista inteira de uma vez, sem recalcular por página
+        pagina, limite = 1, max(1, len(filtered))
     total = len(filtered)
     total_paginas = max(1, (total + limite - 1) // limite)
     offset = (pagina - 1) * limite
@@ -1533,6 +1536,7 @@ def build_auditoria_dispensas(
     incluir_remanescentes: bool = False,
     pncp_cobertura: Optional[Dict[str, Any]] = None,
     pncp_sync_error: Optional[str] = None,
+    sem_paginacao: bool = False,
 ) -> Dict[str, Any]:
     """Audita Dispensas e Inexigibilidades do Portal Fiorilli cruzando com o PNCP."""
     pncp_f = _filter_pncp_rows(pncp_rows, ano=ano)
@@ -1642,6 +1646,8 @@ def build_auditoria_dispensas(
 
     pagina = max(1, int(pagina))
     limite = max(1, min(200, int(limite)))
+    if sem_paginacao:  # exportação CSV: a lista inteira de uma vez, sem recalcular por página
+        pagina, limite = 1, max(1, len(filtered))
     total = len(filtered)
     total_paginas = max(1, (total + limite - 1) // limite)
     offset = (pagina - 1) * limite
