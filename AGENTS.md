@@ -93,3 +93,7 @@ O padrão é sincronizar apenas novos registros, preservando correções feitas 
 Pesos: impacto 25, atualidade 20, interesse público 15, qualidade/confiabilidade 20, potencial jornalístico 10, exclusividade 10. Faixas: `80-100` Alta, `55-79` Média, `0-54` Baixa.
 
 A suíte cobre extração de entidades, exclusões editoriais, score total 92 (`Alta`, `Total: 92/100 pts`, `Emergência`), deduplicação, CSV/Markdown, imagem de capa, suporte SQLite/Supabase/stateless, cabeçalhos `X-PNCP-Retificacoes` e `X-Pautas-Arquivadas`, `/api/pautas?arquivadas=only`, normalização/agregação PNCP 2024–2026, parser RSS/HTML da prefeitura, `parse_brl_number`, retificações PNCP, classificação PNCP em 14 categorias, parsers e sincronização Fiorilli (`anos=(2025, 2026)`).
+
+## Visual
+
+Sistema "redação" (`static/stitch_dashboard.html`): tokens de cor no `tailwind.config` (papel `#f5f3ee`, tinta `#17181b` em `primary-container`, acento `#c43d10` em `primary`), títulos em Newsreader (serifa) e interface em Geist, cantos menores e fio fino no lugar de sombra. Ajustes globais ficam no bloco `<style id="radar-design">`; Transparência no celular usa as variáveis `--mt-*` de `radar_transp_mobile.css`. Ao mudar CSS/JS em `static/`, suba o `?v=` e o nome do cache em `sw.js`.

@@ -1123,8 +1123,8 @@
     document.body.classList.toggle('mt-dark', t === 'dark');
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      if (!meta.dataset.mtOriginal) { meta.dataset.mtOriginal = meta.getAttribute('content') || '#004deb'; }
-      meta.setAttribute('content', st.active ? (t === 'dark' ? '#0b2f8a' : '#004deb') : meta.dataset.mtOriginal);
+      if (!meta.dataset.mtOriginal) { meta.dataset.mtOriginal = meta.getAttribute('content') || '#17181b'; }
+      meta.setAttribute('content', st.active ? (t === 'dark' ? '#0d0e10' : '#17181b') : meta.dataset.mtOriginal);
     }
   }
 
