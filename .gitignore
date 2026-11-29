@@ -4,3 +4,7 @@ __pycache__/
 data/scheduler.lock
 .env
 mcp_config.json
+
+# SQLite em modo WAL
+*.db-wal
+*.db-shm

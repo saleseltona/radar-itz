@@ -16,6 +16,7 @@ from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.url_segura import abrir_url_publica
 from src.content_extractor import ContentExtractor
 
 logger = logging.getLogger("radar_imperatriz.live_news")
@@ -106,7 +107,7 @@ class LiveNewsFetcher:
                 "Accept-Language": "pt-BR,pt;q=0.9",
             },
         )
-        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
+        with abrir_url_publica(req, timeout=timeout or self.timeout) as resp:
             raw = resp.read(max_bytes)
             ce = (resp.headers.get("Content-Encoding") or "").lower()
             if raw[:2] == b"\x1f\x8b" or "gzip" in ce:

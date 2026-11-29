@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from main import run_radar_cycle
 from src import web_push
+from src.url_segura import motivo_url_nao_publica
 from src.auto_refresh import (
     AutoAtualizador,
     TarefaOcupada,
@@ -230,6 +231,14 @@ CAMPOS_FORA_DO_PAINEL = frozenset({
     "publico_afetado",
 })
 LIMITE_MAXIMO_PAGINA = 500
+
+
+PRIORIDADES_FONTE = ("Alta", "Média", "Baixa")
+
+
+def _texto_curto(valor: Any, limite: int) -> str:
+    """Texto de formulário numa linha só, sem espaços sobrando e com tamanho máximo."""
+    return " ".join(str(valor or "").split())[:limite]
 
 
 def paginar_lista(itens: List[Dict[str, Any]], pagina: Any, limite: Any) -> Dict[str, Any]:
@@ -579,6 +588,18 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 logger.warning("Token de administração inválido vindo de %s", ip)
             return False
         return self._is_direct_local_request()
+
+    def send_error(self, code: int, message: Optional[str] = None, explain: Optional[str] = None) -> None:
+        """Nas rotas /api/ o erro sai em JSON ({"erro": ...}), como o resto da API; fora delas, HTML padrão."""
+        caminho = urllib.parse.urlsplit(getattr(self, "path", "") or "").path
+        if not caminho.startswith("/api/"):
+            super().send_error(code, message, explain)
+            return
+        try:
+            texto = message or self.responses.get(code, ("Erro",))[0]
+            self.send_json_response({"erro": texto}, status=code)
+        except Exception:
+            super().send_error(code, message, explain)
 
     def _dentro_do_limite_pesado(self) -> bool:
         """Rotas que leem todas as tabelas da Transparência: no máximo MAX_PESADAS_POR_IP por minuto por IP."""
@@ -1509,17 +1530,26 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
 
         # 3. Cadastrar nova fonte pela UI sem modificar código
         if path == "/api/fontes":
-            nome = str(body.get("nome") or "").strip()
-            tipo = str(body.get("tipo") or "Portal Web").strip()
+            nome = _texto_curto(body.get("nome"), 120)
+            tipo = _texto_curto(body.get("tipo"), 80) or "Portal Web"
             url = str(body.get("url") or "").strip()
-            prioridade = str(body.get("prioridade") or "Média").strip()
-            temas = str(body.get("temas") or "Imperatriz;notícias").strip()
+            prioridade = _texto_curto(body.get("prioridade"), 20) or "Média"
+            temas = _texto_curto(body.get("temas"), 240) or "Imperatriz;notícias"
 
-            if not nome or not SourceManager.validate_url(url):
+            if not nome or len(url) > 500 or not SourceManager.validate_url(url):
                 self.send_json_response(
                     {"erro": "Informe nome válido e URL completa com http:// ou https://."},
                     status=400,
                 )
+                return
+            if prioridade not in PRIORIDADES_FONTE:
+                self.send_json_response(
+                    {"erro": "Prioridade deve ser " + ", ".join(PRIORIDADES_FONTE) + "."}, status=400
+                )
+                return
+            motivo_url = motivo_url_nao_publica(url)
+            if motivo_url:
+                self.send_json_response({"erro": f"URL recusada: {motivo_url}."}, status=400)
                 return
 
             sm = SourceManager(db, FONTES_CSV_PATH)

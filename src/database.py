@@ -37,8 +37,17 @@ class RadarDatabase:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(str(self.db_path))
+        conn = sqlite3.connect(str(self.db_path), timeout=15)
         conn.row_factory = sqlite3.Row
+        # Coletor e servidor gravam em threads diferentes: WAL deixa leituras seguirem
+        # durante uma gravação e o busy_timeout espera em vez de falhar com "database is locked".
+        if not getattr(self, "_wal_ok", False):
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                self._wal_ok = True
+            except sqlite3.DatabaseError:
+                pass
+        conn.execute("PRAGMA busy_timeout=15000")
         try:
             yield conn
             conn.commit()
