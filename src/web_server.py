@@ -5,12 +5,10 @@ visualização de evidências, disparo de novos ciclos de varredura e download d
 """
 from __future__ import annotations
 
-import base64
 import csv
 import gzip
 import hashlib
 import hmac
-import http.cookies
 import io
 import json
 import logging
@@ -109,7 +107,6 @@ ROTAS_QUE_MUDAM_TRANSPARENCIA = (
     "/api/pncp/sync",
     "/api/transparencia/sync",
     "/api/pncp/retificar",
-    "/api/pncp/retificacoes/sync",
     "/api/pncp/ignorar",
 )
 TAREFAS_QUE_MUDAM_TRANSPARENCIA = ("pncp", "fiorilli")
@@ -445,318 +442,16 @@ def get_dashboard_html() -> str:
 
 
 def _get_fallback_dashboard_html() -> str:
-    """HTML5 moderno de contingência com Tailwind CSS e Lucide Icons."""
-    return """<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Radar de Pautas de Imperatriz (MA) | Central Editorial</title>
-  <link rel="stylesheet" href="/static/radar_tailwind.css?v=1">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
-    body { font-family: 'Inter', sans-serif; }
-    .badge-emergencia { background: #fee2e2; color: #991b1b; border: 1px solid #f87171; }
-    .badge-alta { background: #ffedd5; color: #9a3412; border: 1px solid #fb923c; }
-    .badge-media { background: #fef9c3; color: #854d0e; border: 1px solid #facc15; }
-    .badge-baixa { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
-  </style>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  <!-- Topbar -->
-  <header class="bg-slate-900 text-white sticky top-0 z-40 border-b border-slate-800 shadow-md">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-lg bg-red-600 flex items-center justify-center font-bold text-xl shadow-inner">
-          <i class="fa-solid fa-satellite-dish text-white"></i>
-        </div>
-        <div>
-          <h1 class="text-lg font-bold tracking-tight">Radar de Pautas de Imperatriz</h1>
-          <p class="text-xs text-slate-400">Inteligência Editorial, Investigação e Monitoramento Público</p>
-        </div>
-      </div>
-      <div class="flex items-center space-x-3">
-        <a href="/api/export/csv" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-2">
-          <i class="fa-solid fa-file-csv text-emerald-400"></i> Exportar CSV
-        </a>
-        <button id="btn-scan" onclick="triggerScan()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
-          <i id="scan-icon" class="fa-solid fa-arrows-rotate"></i>
-          <span>Rastrear Agora</span>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <!-- Container Principal -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <!-- Métricas -->
-    <section class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-4">
-        <div class="w-12 h-12 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-xl">
-          <i class="fa-solid fa-newspaper"></i>
-        </div>
-        <div>
-          <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total de Pautas</p>
-          <p id="stat-total" class="text-2xl font-bold text-slate-900">-</p>
-        </div>
-      </div>
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-4">
-        <div class="w-12 h-12 rounded-lg bg-red-50 text-red-600 flex items-center justify-center text-xl">
-          <i class="fa-solid fa-triangle-exclamation"></i>
-        </div>
-        <div>
-          <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Emergências</p>
-          <p id="stat-emergencias" class="text-2xl font-bold text-slate-900">-</p>
-        </div>
-      </div>
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-4">
-        <div class="w-12 h-12 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-xl">
-          <i class="fa-solid fa-magnifying-glass-chart"></i>
-        </div>
-        <div>
-          <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Em Apuração</p>
-          <p id="stat-pendencias" class="text-2xl font-bold text-slate-900">-</p>
-        </div>
-      </div>
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-4">
-        <div class="w-12 h-12 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">
-          <i class="fa-solid fa-circle-check"></i>
-        </div>
-        <div>
-          <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Fontes Monitoradas</p>
-          <p id="stat-fontes" class="text-2xl font-bold text-slate-900">-</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Barra de Ferramentas / Filtros -->
-    <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6 flex flex-col md:flex-row gap-4 justify-between items-center">
-      <div class="relative w-full md:w-96">
-        <i class="fa-solid fa-search absolute left-3 top-3.5 text-slate-400 text-sm"></i>
-        <input type="text" id="input-search" oninput="filterPautas()" placeholder="Buscar pauta, bairro, contrato ou órgão..." class="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white transition">
-      </div>
-      <div class="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
-        <button onclick="setCategoryFilter('todas')" class="cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white" data-cat="todas">Todas</button>
-        <button onclick="setCategoryFilter('Pautas urgentes')" class="cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200" data-cat="Pautas urgentes">🚨 Urgentes</button>
-        <button onclick="setCategoryFilter('Pautas de serviço público')" class="cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200" data-cat="Pautas de serviço público">🏛️ Serviço Público</button>
-        <button onclick="setCategoryFilter('Pautas de denúncia e apuração')" class="cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200" data-cat="Pautas de denúncia e apuração">🔍 Denúncia</button>
-        <button onclick="setCategoryFilter('Pautas de cultura, economia e cidade')" class="cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200" data-cat="Pautas de cultura, economia e cidade">🎭 Cultura & Cidade</button>
-      </div>
-    </section>
-
-    <!-- Lista de Pautas -->
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
-          <span>Feed de Pautas Identificadas</span>
-          <span id="pautas-count-badge" class="px-2 py-0.5 text-xs bg-slate-200 text-slate-700 rounded-full font-semibold">0</span>
-        </h2>
-        <span class="text-xs text-slate-500">Ordenado por Índice de Prioridade Editorial</span>
-      </div>
-
-      <div id="pautas-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Renderizado dinamicamente via JS -->
-      </div>
-    </section>
-  </main>
-
-  <!-- Modal de Detalhes -->
-  <div id="modal-details" class="fixed inset-0 bg-slate-950/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-6">
-      <div class="flex items-start justify-between border-b border-slate-100 pb-4 mb-4">
-        <div>
-          <span id="modal-prio-badge" class="px-2.5 py-1 text-xs font-bold rounded-md"></span>
-          <h3 id="modal-title" class="text-lg font-bold text-slate-900 mt-2"></h3>
-        </div>
-        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-lg p-1">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-      <div class="space-y-4 text-sm text-slate-700">
-        <div>
-          <h4 class="text-xs font-bold uppercase text-slate-400 tracking-wider">Resumo Editorial</h4>
-          <p id="modal-resumo" class="mt-1 text-slate-800 leading-relaxed"></p>
-        </div>
-        <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100 text-xs">
-          <div><span class="font-semibold text-slate-500">Fonte Principal:</span> <span id="modal-fonte" class="text-slate-900"></span></div>
-          <div><span class="font-semibold text-slate-500">Nível de Verificação:</span> <span id="modal-nivel" class="font-bold"></span></div>
-          <div><span class="font-semibold text-slate-500">Data Publicação:</span> <span id="modal-data-pub"></span></div>
-          <div><span class="font-semibold text-slate-500">Data Fato:</span> <span id="modal-data-fato"></span></div>
-          <div class="col-span-2"><span class="font-semibold text-slate-500">Locais / Bairros:</span> <span id="modal-locais"></span></div>
-        </div>
-        <div>
-          <h4 class="text-xs font-bold uppercase text-slate-400 tracking-wider">Evidências e Documentos</h4>
-          <p id="modal-evidencias" class="mt-1 text-xs text-slate-600 leading-relaxed font-mono bg-slate-50 p-3 rounded-lg border border-slate-100"></p>
-        </div>
-        <div>
-          <h4 class="text-xs font-bold uppercase text-slate-400 tracking-wider">Ângulo e Pauta Recomendada</h4>
-          <p id="modal-angulo" class="mt-1 text-slate-800"></p>
-        </div>
-        <div class="pt-4 border-t border-slate-100 flex items-center justify-between">
-          <a id="modal-link-original" href="#" target="_blank" class="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1">
-            <span>Acessar Link Original</span> <i class="fa-solid fa-arrow-up-right-from-square"></i>
-          </a>
-          <button onclick="closeModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition">Fechar</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script src="/static/radar_auth.js"></script>
-  <script>
-    let pautasData = [];
-    let currentCategory = 'todas';
-
-    async function loadData() {
-      try {
-        const res = await fetch('/api/pautas');
-        pautasData = await res.json();
-        updateStats();
-        filterPautas();
-      } catch (err) {
-        console.error("Erro ao carregar pautas:", err);
-      }
-    }
-
-    function updateStats() {
-      document.getElementById('stat-total').innerText = pautasData.length;
-      document.getElementById('stat-emergencias').innerText = pautasData.filter(p => p.prioridade === 'Emergência').length;
-      document.getElementById('stat-pendencias').innerText = pautasData.filter(p => p.nivel_verificacao !== 'Confirmado').length;
-      document.getElementById('stat-fontes').innerText = '22';
-    }
-
-    function setCategoryFilter(cat) {
-      currentCategory = cat;
-      document.querySelectorAll('.cat-btn').forEach(b => {
-        if (b.dataset.cat === cat) {
-          b.className = 'cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white';
-        } else {
-          b.className = 'cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200';
-        }
-      });
-      filterPautas();
-    }
-
-    function filterPautas() {
-      const q = document.getElementById('input-search').value.toLowerCase().trim();
-      const filtered = pautasData.filter(p => {
-        const matchCat = (currentCategory === 'todas' || p.categoria === currentCategory);
-        const matchQ = (!q || 
-          p.titulo_jornalistico.toLowerCase().includes(q) ||
-          p.resumo_3_linhas.toLowerCase().includes(q) ||
-          p.bairros_locais_instituicoes.toLowerCase().includes(q) ||
-          p.fonte_principal.toLowerCase().includes(q)
-        );
-        return matchCat && matchQ;
-      });
-
-      renderGrid(filtered);
-    }
-
-    function renderGrid(list) {
-      const grid = document.getElementById('pautas-grid');
-      document.getElementById('pautas-count-badge').innerText = list.length;
-      grid.innerHTML = '';
-
-      if (list.length === 0) {
-        grid.innerHTML = '<div class="col-span-2 py-12 text-center text-slate-400 text-sm">Nenhuma pauta encontrada com os filtros selecionados.</div>';
-        return;
-      }
-
-      list.forEach(p => {
-        let badgeClass = 'badge-baixa';
-        if (p.prioridade === 'Emergência') badgeClass = 'badge-emergencia';
-        else if (p.prioridade === 'Alta') badgeClass = 'badge-alta';
-        else if (p.prioridade === 'Média') badgeClass = 'badge-media';
-
-        const card = document.createElement('div');
-        card.className = 'bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between';
-        card.innerHTML = `
-          <div>
-            <div class="flex items-center justify-between mb-2">
-              <span class="px-2 py-0.5 rounded text-[11px] font-bold ${badgeClass}">
-                ${p.prioridade === 'Emergência' ? '🚨 EMERGÊNCIA' : p.prioridade + ' (' + p.pontuacao_editorial + ' pts)'}
-              </span>
-              <span class="text-[11px] text-slate-400 font-medium">${p.categoria}</span>
-            </div>
-            <h3 class="text-sm font-bold text-slate-900 leading-snug hover:text-red-600 transition cursor-pointer" onclick='openModal(${JSON.stringify(p.id_pauta)})'>
-              ${p.titulo_jornalistico}
-            </h3>
-            <p class="text-xs text-slate-600 mt-2 line-clamp-3 leading-relaxed">
-              ${p.resumo_3_linhas}
-            </p>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-            <span class="truncate max-w-[180px] font-medium text-slate-700">
-              <i class="fa-solid fa-link text-slate-400 mr-1"></i> ${p.fonte_principal}
-            </span>
-            <div class="flex items-center gap-2">
-              <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${p.formato_sugerido}</span>
-              <button onclick='openModal(${JSON.stringify(p.id_pauta)})' class="text-red-600 hover:text-red-700 font-bold">Ver <i class="fa-solid fa-angle-right"></i></button>
-            </div>
-          </div>
-        `;
-        grid.appendChild(card);
-      });
-    }
-
-    function openModal(idPauta) {
-      const p = pautasData.find(x => x.id_pauta === idPauta);
-      if (!p) return;
-
-      document.getElementById('modal-title').innerText = p.titulo_jornalistico;
-      document.getElementById('modal-resumo').innerText = p.resumo_3_linhas;
-      document.getElementById('modal-fonte').innerText = p.fonte_principal + ' (' + p.veiculo_instituicao + ')';
-      document.getElementById('modal-nivel').innerText = p.nivel_verificacao;
-      document.getElementById('modal-data-pub').innerText = p.data_publicacao || 'N/D';
-      document.getElementById('modal-data-fato').innerText = p.data_acontecimento || 'N/D';
-      document.getElementById('modal-locais').innerText = p.bairros_locais_instituicoes || 'Imperatriz (MA)';
-      document.getElementById('modal-evidencias').innerText = p.evidencias_verificadas;
-      document.getElementById('modal-angulo').innerText = p.angulo_jornalistico;
-      document.getElementById('modal-link-original').href = p.url_original;
-
-      const badge = document.getElementById('modal-prio-badge');
-      badge.innerText = p.prioridade === 'Emergência' ? '🚨 PRIORIDADE MÁXIMA / EMERGÊNCIA' : p.prioridade + ' (' + p.pontuacao_editorial + '/100 pts)';
-      badge.className = 'px-2.5 py-1 text-xs font-bold rounded-md ' + (p.prioridade === 'Emergência' ? 'badge-emergencia' : (p.prioridade === 'Alta' ? 'badge-alta' : 'badge-media'));
-
-      document.getElementById('modal-details').classList.remove('hidden');
-    }
-
-    function closeModal() {
-      document.getElementById('modal-details').classList.add('hidden');
-    }
-
-    async function triggerScan() {
-      const btn = document.getElementById('btn-scan');
-      const icon = document.getElementById('scan-icon');
-      btn.disabled = true;
-      icon.classList.add('fa-spin');
-      btn.classList.add('opacity-75');
-
-      try {
-        const res = await fetch('/api/executar', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-        const result = await res.json();
-        await loadData();
-        alert('Ciclo concluído com sucesso! Pautas novas: ' + result.pautas_novas);
-      } catch (err) {
-        alert('Erro ao executar o radar: ' + err);
-      } finally {
-        btn.disabled = false;
-        icon.classList.remove('fa-spin');
-        btn.classList.remove('opacity-75');
-      }
-    }
-
-    document.addEventListener('DOMContentLoaded', loadData);
-  </script>
-</body>
-</html>
-"""
+    """Página mínima quando static/stitch_dashboard.html não está no pacote (deploy quebrado)."""
+    return (
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        "<title>Radar de Pautas de Imperatriz</title></head>"
+        '<body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem">'
+        "<h1>Radar de Pautas de Imperatriz</h1>"
+        "<p>O painel não foi encontrado neste servidor (static/stitch_dashboard.html). "
+        "A API continua em <a href=\"/api/stats\">/api/stats</a>.</p></body></html>"
+    )
 
 
 def pncp_cobertura_registrada(db: Any) -> Optional[Dict[str, Any]]:
@@ -816,104 +511,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
         ):
             cls._db = RadarDatabase(DB_PATH)
         return cls._db
-
-    def _decode_base64_json_header(
-        self, header_name: str, cookie_name: str
-    ) -> Optional[Dict[str, Any]]:
-        """Decodifica payload JSON Base64 UTF-8 enviado por cabeçalho HTTP ou fallback em cookie."""
-        raw_b64 = str(self.headers.get(header_name) or "").strip()
-        if not raw_b64:
-            cookie_header = str(self.headers.get("Cookie") or "").strip()
-            if cookie_header:
-                try:
-                    jar = http.cookies.SimpleCookie()
-                    jar.load(cookie_header)
-                    morsel = jar.get(cookie_name)
-                    if morsel and morsel.value:
-                        raw_b64 = urllib.parse.unquote(morsel.value).strip()
-                except Exception:
-                    raw_b64 = ""
-        if not raw_b64 or len(raw_b64) > 32_768:
-            return None
-        try:
-            padded = raw_b64 + ("=" * (-len(raw_b64) % 4))
-            decoded = base64.b64decode(padded).decode("utf-8", errors="strict")
-            parsed = json.loads(decoded)
-        except Exception:
-            return None
-        return parsed if isinstance(parsed, dict) else None
-
-    def _apply_request_pautas_arquivadas(self, db: Any) -> int:
-        """Sincroniza pautas arquivadas via header/cookie no modo SQLite stateless."""
-        if getattr(db, "backend_name", "sqlite") != "sqlite":
-            return 0
-        parsed = self._decode_base64_json_header("X-Pautas-Arquivadas", "radar_pautas_arq")
-        if not parsed:
-            return 0
-        normalized: Dict[str, Any] = {}
-        for raw_id, entry in list(parsed.items())[:100]:
-            pid = str(raw_id or "").strip()
-            if not pid or not isinstance(entry, dict):
-                continue
-            if entry.get("a") or entry.get("arquivar"):
-                motivo = (
-                    str(entry.get("m") or entry.get("motivo") or "Arquivada pela redação").strip()[:160]
-                    or "Arquivada pela redação"
-                )
-                normalized[pid] = {"a": 1, "m": motivo}
-            elif entry.get("u") or entry.get("restaurar"):
-                normalized[pid] = {"u": 1}
-        if not normalized:
-            return 0
-        return int(db.sync_pautas_arquivadas_from_request(normalized) or 0)
-
-    def _apply_request_pncp_retificacoes(self, db: Any) -> int:
-        """Sincroniza retificações via header/cookie no modo SQLite stateless (ignorado no Supabase)."""
-        if getattr(db, "backend_name", "sqlite") != "sqlite":
-            return 0
-        parsed = self._decode_base64_json_header("X-PNCP-Retificacoes", "radar_pncp_retif")
-        if not parsed:
-            return 0
-
-        normalized: Dict[str, Any] = {}
-        for raw_ctrl, entry in list(parsed.items())[:100]:
-            ctrl = str(raw_ctrl or "").strip()
-            if not ctrl or not isinstance(entry, dict):
-                continue
-            item_norm: Dict[str, Any] = {}
-            if entry.get("i") or entry.get("ignorar"):
-                item_norm["i"] = 1
-                item_norm["m"] = (
-                    str(
-                        entry.get("m")
-                        or entry.get("motivo")
-                        or entry.get("motivo_ignorado")
-                        or "Contrato duplicado no PNCP"
-                    ).strip()[:160]
-                    or "Contrato duplicado no PNCP"
-                )
-            elif entry.get("u") or entry.get("designorar"):
-                item_norm["u"] = 1
-
-            if entry.get("r") or entry.get("restaurar"):
-                item_norm["r"] = 1
-            else:
-                raw_val = entry["v"] if "v" in entry else entry.get("valor_corrigido")
-                val = parse_brl_number(raw_val)
-                if val is not None:
-                    item_norm["v"] = val
-                    item_norm["j"] = str(
-                        entry.get("j")
-                        or entry.get("justificativa")
-                        or entry.get("justificativa_retificacao")
-                        or ""
-                    ).strip()[:240]
-
-            if item_norm:
-                normalized[ctrl] = item_norm
-        if not normalized:
-            return 0
-        return int(db.sync_pncp_retificacoes_from_request(normalized) or 0)
 
     def auto_atualizador(self) -> AutoAtualizador:
         return get_auto_atualizador()
@@ -1090,31 +687,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             self._handle_push_chave_publica()
             return
         db = self.get_db()
-        # Retificações e arquivamentos enviados por headers/cookies só valem para quem pode gravar.
-        can_write = self._is_write_authorized()
-        if can_write and path in (
-            "/api/pautas",
-            "/api/pautas/arquivadas",
-            "/api/stats",
-            "/api/telemetria",
-        ):
-            self._apply_request_pautas_arquivadas(db)
-        if can_write and path in (
-            "/api/stats",
-            "/api/pncp/contratos",
-            "/api/pncp/resumo",
-            "/api/pncp/estatisticas",
-            "/api/pncp/export/csv",
-            "/api/pncp/retificacoes",
-            "/api/pncp/ignorados",
-            "/api/transparencia/resumo",
-            "/api/transparencia/cruzamento",
-            "/api/transparencia/dispensas",
-            "/api/transparencia/export/csv",
-        ):
-            if self._apply_request_pncp_retificacoes(db):
-                invalidar_cache_transparencia()
-
         # 1. Página principal / Dashboard HTML
         if path in ("/", "/index.html", "/dashboard"):
             self.send_response(200)
@@ -1824,7 +1396,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 return
 
             if bool(body.get("restaurar")):
-                self._apply_request_pncp_retificacoes(db)
                 restored = db.restaurar_pncp_contrato(ctrl)
                 if not restored:
                     self.send_json_response(
@@ -1854,54 +1425,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             self.send_json_response({"ok": True, "contrato": updated})
             return
 
-        # 2.2 Reaplicar retificações e ignorados salvos em lote (reidratação serverless SQLite)
-        if path == "/api/pncp/retificacoes/sync":
-            backend_name = getattr(db, "backend_name", "sqlite")
-            if backend_name != "sqlite":
-                self.send_json_response(
-                    {"ok": True, "aplicadas": 0, "storage_backend": backend_name}
-                )
-                return
-            lista = body.get("retificacoes")
-            ign_lista = body.get("ignorados")
-            if lista is None and isinstance(ign_lista, list):
-                lista = []
-            if not isinstance(lista, list):
-                self.send_json_response(
-                    {"erro": "Campo 'retificacoes' deve ser uma lista."},
-                    status=400,
-                )
-                return
-            normalizadas: List[Dict[str, Any]] = []
-            for item in lista[:200]:
-                if not isinstance(item, dict):
-                    continue
-                ctrl = str(item.get("numero_controle_pncp") or "").strip()
-                val = parse_brl_number(item.get("valor_corrigido"))
-                if ctrl and val is not None:
-                    normalizadas.append(
-                        {
-                            "numero_controle_pncp": ctrl,
-                            "valor_corrigido": val,
-                            "justificativa": str(
-                                item.get("justificativa") or item.get("justificativa_retificacao") or ""
-                            ).strip(),
-                        }
-                    )
-            aplicadas = db.apply_pncp_retificacoes_batch(normalizadas)
-            if isinstance(ign_lista, list):
-                for item in ign_lista[:200]:
-                    if not isinstance(item, dict):
-                        continue
-                    ctrl = str(item.get("numero_controle_pncp") or "").strip()
-                    motivo = str(item.get("motivo") or "Contrato duplicado no PNCP").strip()
-                    if ctrl and db.ignorar_pncp_contrato(ctrl, motivo):
-                        aplicadas += 1
-            self.send_json_response(
-                {"ok": True, "aplicadas": aplicadas, "storage_backend": backend_name}
-            )
-            return
-
         # 2.3 Ignorar ou restaurar contrato duplicado do PNCP
         if path == "/api/pncp/ignorar":
             ctrl = str(body.get("numero_controle_pncp") or "").strip()
@@ -1913,7 +1436,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 return
 
             if bool(body.get("restaurar")):
-                self._apply_request_pncp_retificacoes(db)
                 restored = db.restaurar_pncp_ignorado(ctrl)
                 if not restored:
                     self.send_json_response(
@@ -1946,7 +1468,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 return
 
             if bool(body.get("restaurar")):
-                self._apply_request_pautas_arquivadas(db)
                 restored = db.restaurar_pauta_arquivada(id_pauta)
                 if not restored:
                     self.send_json_response(
@@ -1978,7 +1499,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 self.send_json_response({"erro": "No máximo 200 pautas por vez."}, status=400)
                 return
             if bool(body.get("restaurar")):
-                self._apply_request_pautas_arquivadas(db)
                 feitas = db.restaurar_pautas_lote(ids)
                 self.send_json_response({"ok": True, "restauradas": feitas, "total": len(feitas)})
                 return
@@ -2045,7 +1565,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
         try:
             body = self._read_json_body()
             db = self.get_db()
-            self._apply_request_pncp_retificacoes(db)
             cursor = body.get("proxima_janela")
             modo = str(body.get("modo") or "auto").strip().lower()
             estado_cliente = body.get("estado_cliente")
