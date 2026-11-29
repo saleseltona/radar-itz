@@ -75,7 +75,7 @@ STATIC_DIR = BASE_DIR / "static"
 PAINEL_CSP = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+        "script-src 'self' 'unsafe-inline'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' https: data: blob:",
@@ -452,7 +452,7 @@ def _get_fallback_dashboard_html() -> str:
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Radar de Pautas de Imperatriz (MA) | Central Editorial</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/radar_tailwind.css?v=1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
@@ -1152,7 +1152,7 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
 <head>
   <meta charset="utf-8">
   <title>Clipping do Dia - Radar de Pautas de Imperatriz</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/radar_tailwind.css?v=1">
 </head>
 <body class="bg-slate-50 text-slate-800 p-8 max-w-4xl mx-auto font-sans">
   <div class="mb-4 flex items-center justify-between">
