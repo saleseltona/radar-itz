@@ -7,13 +7,14 @@ import json
 import re
 import unittest
 from pathlib import Path
+from tests.painel_fonte import painel_completo
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 
 class TestAbaFeed(unittest.TestCase):
     def setUp(self) -> None:
-        self.html = (STATIC / "stitch_dashboard.html").read_text(encoding="utf-8")
+        self.html = painel_completo()
         self.js = (STATIC / "radar_feed.js").read_text(encoding="utf-8")
         self.css = (STATIC / "radar_feed.css").read_text(encoding="utf-8")
 
@@ -22,7 +23,8 @@ class TestAbaFeed(unittest.TestCase):
         self.assertIn("switchMainView('feed', this)", self.html)
         self.assertIn('href="/static/radar_feed.css', self.html)
         pos = self.html.find('src="/static/radar_feed.js')
-        self.assertGreater(pos, self.html.find("function switchMainView"))
+        self.assertIn("function switchMainView", self.html)
+        self.assertGreater(pos, self.html.find('src="/static/painel/painel_estatisticas.js'))
         self.assertGreater(pos, self.html.find('src="/static/radar_transp_mobile.js'))
         # A troca de aba liga/desliga a classe em todas as abas.
         self.assertIn("document.body.classList.toggle('feed-only', soFeed)", self.html)
@@ -68,7 +70,7 @@ if __name__ == "__main__":
 
 class TestArquivarRapido(unittest.TestCase):
     def setUp(self) -> None:
-        self.html = (STATIC / "stitch_dashboard.html").read_text(encoding="utf-8")
+        self.html = painel_completo()
         self.js = (STATIC / "radar_feed.js").read_text(encoding="utf-8")
 
     def _funcao(self, nome: str) -> str:

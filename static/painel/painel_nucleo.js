@@ -1,0 +1,534 @@
+/*
+ * Painel do Radar (painel_nucleo.js): Estado do painel, utilitários, carregamento inicial, capa do dia e feed de pautas.
+ * Script clássico (não módulo): as funções ficam globais porque o HTML as chama em onclick.
+ * Os arquivos de static/painel/ carregam em ordem, sem defer, onde antes ficava o <script> embutido.
+ */
+let pautasData = [];
+let archivedPautasData = [];
+let fontesData = [];
+let pendenciasData = [];
+let currentCategory = 'todas';
+let currentTimeDays = 7;
+let currentSortOrder = 'recentes';
+let showingArchivedPautas = false;
+let archivedPautasCount = 0;
+let ultimasPautasVisiveis = [];
+const CARDS_POR_VEZ = 60;
+let limiteCards = CARDS_POR_VEZ;
+let currentOpenPautaId = '';
+let currentPncpYear = '';
+let currentPncpOrgao = '';
+let currentStatsYear = '';
+let currentStatsOrgao = '';
+let currentPncpModalUnidade = '';
+let pncpStatsLoaded = false;
+let pncpModalPage = 1;
+let pncpModalTimer = null;
+let pncpShowOnlyIgnored = false;
+let currentStorageBackend = 'sqlite';
+const pncpContractsCache = {};
+
+let transparenciaLoaded = false;
+let currentTranspYear = '2026';
+let currentTranspSubtab = 'receitas';
+let currentTranspAlerta = 'TODOS';
+let currentTranspCruzPage = 1;
+let currentTranspDispPage = 1;
+let currentTranspDispCat = '';
+let transpCruzTimer = null;
+let transpDispTimer = null;
+
+const DEFAULT_KEYWORDS = ['dispensa', 'inexigibilidade', 'alagamento', 'socorrão', 'interdição'];
+
+// ---------------------------
+// Utilitários
+// ---------------------------
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// Só deixa passar links http(s): bloqueia javascript:, data: e afins vindos de dados coletados.
+function safeUrl(u, fallback = '#') {
+  const txt = String(u == null ? '' : u).trim();
+  if (!txt) return fallback;
+  try {
+    const parsed = new URL(txt, window.location.href);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+// Argumento seguro para atributos onclick="f(...)": vira literal JS entre aspas e escapado para HTML.
+function jsArg(v) {
+  return escapeHtml(JSON.stringify(String(v == null ? '' : v)));
+}
+
+function formatBRL(val) {
+  const n = Number(val || 0);
+  return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 2 });
+}
+
+function formatBRLCompact(val) {
+  const n = Number(val || 0);
+  if (n >= 1_000_000_000) return 'R$ ' + (n / 1_000_000_000).toFixed(2).replace('.', ',') + ' BI';
+  if (n >= 1_000_000) return 'R$ ' + (n / 1_000_000).toFixed(1).replace('.', ',') + ' MI';
+  if (n >= 1_000) return 'R$ ' + (n / 1_000).toFixed(1).replace('.', ',') + ' mil';
+  return formatBRL(n);
+}
+
+function parsePautaDate(p) {
+  const raw = (p.data_publicacao || p.data_hora_coleta || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { raw: '', days: 9999, label: 'Sem data', badgeClass: 'bg-surface-container text-on-surface-variant' };
+  const [y, m, d] = raw.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((today - dt) / 86400000);
+  const brDate = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  if (diffDays <= 0) return { raw, days: 0, label: `HOJE • ${brDate}`, badgeClass: 'bg-emerald-100 text-emerald-800' };
+  if (diffDays <= 2) return { raw, days: diffDays, label: `HÁ ${diffDays}D • ${brDate}`, badgeClass: 'bg-emerald-100 text-emerald-800' };
+  if (diffDays <= 7) return { raw, days: diffDays, label: `HÁ ${diffDays}D • ${brDate}`, badgeClass: 'bg-primary-fixed text-on-primary-fixed' };
+  if (diffDays <= 15) return { raw, days: diffDays, label: brDate, badgeClass: 'bg-surface-container text-on-surface-variant' };
+  return { raw, days: diffDays, label: `Arquivo • ${brDate}`, badgeClass: 'bg-amber-100 text-amber-900' };
+}
+
+// ---------------------------
+// Carregamento Inicial
+// ---------------------------
+async function loadAllData() {
+  limparEstadoLegado();
+  await Promise.all([
+    loadPautasAndStats(),
+    loadPncpSummary(),
+    loadFontes(),
+    loadPendencias(),
+    loadTelemetria(),
+  ]);
+  renderKeywords();
+}
+
+async function loadPautasAndStats() {
+  try {
+    const reqs = [
+      pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&campos=painel`),
+      pncpFetch('/api/stats'),
+    ];
+    if (showingArchivedPautas) {
+      reqs.push(pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only&campos=painel`));
+    }
+    const [resPautas, resStats, resArq] = await Promise.all(reqs);
+    pautasData = await resPautas.json();
+    archivedPautasData = resArq ? await resArq.json() : [];
+    const stats = resStats.ok ? await resStats.json() : null;
+    if (stats) updateHeroAndSidebarStats(stats);
+
+    const arqBanner = document.getElementById('pautas-archived-banner');
+    if (arqBanner) arqBanner.classList.toggle('hidden', !showingArchivedPautas);
+
+    // Se filtro inicial 7 dias não tiver itens recentes, ajusta automaticamente para Arquivo (0) com aviso claro
+    if (!showingArchivedPautas && currentTimeDays > 0) {
+      const hasRecent = pautasData.some(p => parsePautaDate(p).days <= currentTimeDays);
+      const fallbackEl = document.getElementById('temporal-fallback-banner');
+      if (!hasRecent && pautasData.length > 0) {
+        currentTimeDays = 0;
+        syncTimeButtons();
+        if (fallbackEl) {
+          document.getElementById('temporal-fallback-text').innerText =
+            'Sem matérias nos últimos 7 dias no cache atual; exibindo histórico completo. Clique em "Buscar Recentes" para varrer feeds ao vivo.';
+          fallbackEl.classList.remove('hidden');
+        }
+      } else if (fallbackEl) {
+        fallbackEl.classList.add('hidden');
+      }
+    }
+
+    renderCapaPrincipal();
+    updateCategoryCounts();
+    filterPautas();
+    renderNotifications();
+  } catch (err) {
+    console.error('Erro ao carregar pautas:', err);
+    const container = document.getElementById('pautas-cards-container');
+    if (container) {
+      container.innerHTML = '<div class="p-6 text-center text-error bg-surface-container-lowest rounded-lg">Erro ao carregar pautas do servidor.</div>';
+    }
+  }
+}
+
+function updateHeroAndSidebarStats(stats) {
+  if (stats.storage_backend) {
+    currentStorageBackend = String(stats.storage_backend);
+    const hdrPill = document.getElementById('header-pncp-pill');
+    if (hdrPill) {
+      hdrPill.title = currentStorageBackend === 'supabase'
+        ? 'Persistência ativa: Supabase PostgreSQL (nuvem)'
+        : 'Persistência ativa: SQLite local';
+    }
+  }
+  archivedPautasCount = Number(stats.pautas_arquivadas || 0);
+  updatePautasArquivadasToggle(archivedPautasCount);
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+  setTxt('kpi-total-pautas', `${stats.total_pautas} Pautas`);
+  setTxt('kpi-emergencias-sub', `${stats.pautas_48h || 0} últimas 48h • ${stats.pautas_7d || 0} em 7d • ${stats.emergencias || 0} emergências`);
+  setTxt('kpi-total-fontes', `${stats.total_fontes || 22} Fontes`);
+  setTxt('kpi-pendencias-sub', `${stats.total_pendencias || 0} dossiês em apuração`);
+  setTxt('hero-fontes-count', String(stats.total_fontes || 22));
+  setTxt('sidebar-fontes-pill', `${stats.total_fontes || 22} Fontes`);
+  setTxt('nav-badge-pautas', String(stats.total_pautas || 0));
+  setTxt('nav-badge-fontes', String(stats.total_fontes || 22));
+  setTxt('nav-badge-pendencias', String(stats.total_pendencias || 0));
+  setTxt('nav-badge-pncp', String(stats.total_contratos_pncp || 0));
+
+  if (stats.ultima_execucao) {
+    setTxt('sidebar-last-run', stats.ultima_execucao.replace('T', ' ').slice(0, 16));
+  }
+
+  const p2026 = (stats.por_ano_pncp && stats.por_ano_pncp['2026']) || { contratos: 0, valor_global: 0 };
+  setTxt('kpi-pncp-2026-valor', formatBRLCompact(p2026.valor_global));
+  setTxt('kpi-pncp-2026-qtd', `${p2026.contratos} contratos em 2026`);
+}
+
+// ---------------------------
+// Capa do Dia (Em destaque logo abaixo do Hero)
+// ---------------------------
+function renderCapaPrincipal() {
+  const card = document.getElementById('capa-principal-card');
+  if (!card) return;
+  if (!pautasData.length) {
+    card.innerHTML = '<div class="p-6 text-center text-on-surface-variant text-sm">Nenhuma pauta cadastrada.</div>';
+    return;
+  }
+
+  // Prioriza matérias recentes (últimos 7 dias) com foto de capa real; fallback para a mais recente geral
+  const withRecentImg = pautasData.filter(p => parsePautaDate(p).days <= 7 && p.imagem_capa);
+  const recentAny = pautasData.filter(p => parsePautaDate(p).days <= 7);
+  const pool = withRecentImg.length ? withRecentImg : (recentAny.length ? recentAny : pautasData);
+
+  const sortedByRecency = [...pool].sort((a, b) => {
+    const da = parsePautaDate(a).raw || '0000-00-00';
+    const db = parsePautaDate(b).raw || '0000-00-00';
+    if (db !== da) return db.localeCompare(da);
+    const hasImgA = a.imagem_capa ? 1 : 0;
+    const hasImgB = b.imagem_capa ? 1 : 0;
+    if (hasImgB !== hasImgA) return hasImgB - hasImgA;
+    return (b.pontuacao_editorial || 0) - (a.pontuacao_editorial || 0);
+  });
+  const top = sortedByRecency[0];
+  const dtInfo = parsePautaDate(top);
+  const pautaId = top.id_pauta || top.id || '';
+  const score = top.pontuacao_editorial ?? top.score_relevancia ?? 0;
+
+  const mediaHtml = top.imagem_capa
+    ? `<div class="lg:col-span-5 relative min-h-[220px] lg:min-h-[270px] bg-surface-container-high overflow-hidden">
+         <img src="${escapeHtml(safeUrl(top.imagem_capa))}" alt="Capa: ${escapeHtml(top.titulo_jornalistico)}" data-cat="${escapeHtml(top.categoria)}" data-fonte="${escapeHtml(top.fonte_principal)}" data-date="${escapeHtml(dtInfo.label)}" class="w-full h-full object-cover" onerror="handleCapaImgError(this)"/>
+         <div class="absolute top-3 left-3 px-3 py-1 rounded-full bg-on-surface/80 backdrop-blur-md text-surface font-label-sm text-label-sm font-bold uppercase tracking-wider">
+           Capa do Radar
+         </div>
+       </div>`
+    : `<div class="lg:col-span-5 min-h-[220px] lg:min-h-[270px]">
+         ${buildFallbackCapaVisual(top.categoria || '', top.fonte_principal || '', dtInfo.label)}
+       </div>`;
+
+  card.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+      ${mediaHtml}
+      <div class="lg:col-span-7 p-5 lg:p-6 flex flex-col justify-between gap-4">
+        <div class="flex flex-col gap-2.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="px-2.5 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-bold uppercase tracking-wider">Manchete Mais Recente</span>
+            <span class="px-2.5 py-0.5 rounded-full ${dtInfo.badgeClass} font-label-sm text-label-sm font-bold">${escapeHtml(dtInfo.label)}</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-bold">${escapeHtml(top.prioridade)} • ${score}/100</span>
+            <span class="text-xs font-semibold text-primary">${escapeHtml(top.fonte_principal)}</span>
+          </div>
+          <h2 onclick="openModal(${jsArg(pautaId)})" class="cursor-pointer font-headline-lg text-headline-lg text-on-surface hover:text-primary transition-colors leading-snug">
+            ${escapeHtml(top.titulo_jornalistico)}
+          </h2>
+          <p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
+            ${escapeHtml(top.resumo_3_linhas)}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-surface-container">
+          <div class="flex items-center gap-1.5 text-xs text-on-surface-variant font-medium">
+            <span class="material-symbols-outlined text-[16px] text-tertiary">location_on</span>
+            <span>${escapeHtml(top.bairros_locais_instituicoes || 'Imperatriz - MA')}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <a href="${escapeHtml(safeUrl(top.url_original, '#'))}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors">
+              <span class="material-symbols-outlined text-[16px]">open_in_new</span>
+              Matéria Original
+            </a>
+            <button onclick="arquivarPauta(${jsArg(pautaId)})" class="px-3.5 py-2 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors" type="button" title="Arquivar esta pauta e destacar a próxima matéria na capa">
+              <span class="material-symbols-outlined text-[16px]">archive</span>
+              Arquivar
+            </button>
+            <button onclick="openModal(${jsArg(pautaId)})" class="px-4 py-2 rounded-full bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-bold shadow-sm flex items-center gap-1 transition-colors" type="button">
+              <span>Abrir Dossiê Completo</span>
+              <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function handleCapaImgError(imgEl) {
+  if (!imgEl || !imgEl.parentElement) return;
+  imgEl.parentElement.innerHTML = buildFallbackCapaVisual(
+    imgEl.dataset.cat || '',
+    imgEl.dataset.fonte || '',
+    imgEl.dataset.date || ''
+  );
+}
+
+function buildFallbackCapaVisual(categoria, fonte, dataLabel) {
+  return `
+    <div class="w-full h-full min-h-[220px] bg-gradient-to-br from-primary to-primary-container text-on-primary p-6 flex flex-col justify-between relative overflow-hidden">
+      <div class="flex items-center justify-between">
+        <span class="px-3 py-1 rounded-full bg-white/15 text-white font-label-sm text-label-sm font-bold uppercase tracking-wider">Capa Editorial • Imperatriz</span>
+        <span class="material-symbols-outlined text-white/80 text-[26px]">breaking_news</span>
+      </div>
+      <div class="my-4">
+        <p class="text-xs uppercase tracking-widest text-on-primary-container font-bold">${escapeHtml(categoria || 'Jornalismo Público')}</p>
+        <p class="font-headline-md text-headline-md text-white font-extrabold mt-1">${escapeHtml(fonte || 'Radar de Pautas ITZ')}</p>
+      </div>
+      <div class="flex items-center justify-between text-xs text-white/85">
+        <span>${escapeHtml(dataLabel)}</span>
+        <span>Fonte sem imagem og:image pública</span>
+      </div>
+    </div>
+  `;
+}
+
+// ---------------------------
+// Filtros & Feed de Pautas
+// ---------------------------
+function syncTimeButtons() {
+  document.querySelectorAll('#time-filter-bar .time-btn').forEach(btn => {
+    const d = Number(btn.dataset.days);
+    if (d === currentTimeDays) {
+      btn.className = 'time-btn px-2.5 py-1 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-semibold transition-all';
+    } else {
+      btn.className = 'time-btn px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-sm text-label-sm font-semibold transition-all';
+    }
+  });
+}
+
+function setTimeFilter(days) {
+  currentTimeDays = Number(days);
+  const fallbackEl = document.getElementById('temporal-fallback-banner');
+  if (fallbackEl) fallbackEl.classList.add('hidden');
+  syncTimeButtons();
+  updateCategoryCounts();
+  filterPautas();
+}
+
+function setSortOrder(mode) {
+  currentSortOrder = mode;
+  loadPautasAndStats();
+}
+
+function setCategoryFilter(cat) {
+  currentCategory = cat;
+  document.querySelectorAll('#filter-buttons-bar .filter-btn').forEach(btn => {
+    if (btn.dataset.cat === cat) {
+      btn.className = 'filter-btn active-filter px-3 py-1 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-semibold transition-all';
+    } else {
+      btn.className = 'filter-btn px-3 py-1 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-sm text-label-sm font-medium transition-all';
+    }
+  });
+  filterPautas();
+}
+
+function updatePautasArquivadasToggle(totalArq = 0) {
+  const btn = document.getElementById('btn-pautas-toggle-arquivadas');
+  if (!btn) return;
+  if (showingArchivedPautas) {
+    btn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 font-label-sm text-label-sm font-bold transition-colors';
+    btn.innerHTML = `<span class="material-symbols-outlined text-[14px]">unarchive</span><span>Arquivadas (${totalArq}) • Voltar</span>`;
+  } else {
+    btn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-900 font-label-sm text-label-sm font-bold transition-colors';
+    btn.innerHTML = `<span class="material-symbols-outlined text-[14px]">inventory_2</span><span>Arquivadas (${totalArq})</span>`;
+  }
+}
+
+function togglePautasArquivadasView() {
+  showingArchivedPautas = !showingArchivedPautas;
+  loadPautasAndStats();
+}
+
+function getTimeFilteredPautas() {
+  const source = showingArchivedPautas ? archivedPautasData : pautasData;
+  if (showingArchivedPautas || currentTimeDays <= 0) return source;
+  return source.filter(p => parsePautaDate(p).days <= currentTimeDays);
+}
+
+function updateCategoryCounts() {
+  const base = getTimeFilteredPautas();
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+  setTxt('count-todas', base.length);
+  setTxt('count-urgentes', base.filter(p => p.prioridade === 'Emergência' || p.categoria === 'Pautas urgentes').length);
+  setTxt('count-denuncias', base.filter(p => p.categoria === 'Pautas de denúncia e apuração').length);
+  setTxt('count-servico', base.filter(p => p.categoria === 'Pautas de serviço público').length);
+  setTxt('count-cidade', base.filter(p => p.categoria === 'Pautas de cultura, economia e cidade').length);
+}
+
+function filterPautas() {
+  const searchEl = document.getElementById('stitch-search-input');
+  const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
+  const timeFiltered = getTimeFilteredPautas();
+
+  const filtered = timeFiltered.filter(p => {
+    let matchCat = true;
+    if (currentCategory === 'Pautas urgentes') {
+      matchCat = (p.prioridade === 'Emergência' || p.categoria === 'Pautas urgentes');
+    } else if (currentCategory !== 'todas') {
+      matchCat = (p.categoria === currentCategory);
+    }
+
+    const matchQ = (!q ||
+      (p.titulo_jornalistico && p.titulo_jornalistico.toLowerCase().includes(q)) ||
+      (p.resumo_3_linhas && p.resumo_3_linhas.toLowerCase().includes(q)) ||
+      (p.bairros_locais_instituicoes && p.bairros_locais_instituicoes.toLowerCase().includes(q)) ||
+      (p.fonte_principal && p.fonte_principal.toLowerCase().includes(q)) ||
+      (p.angulo_jornalistico && p.angulo_jornalistico.toLowerCase().includes(q)) ||
+      (p.identificadores_documentos && p.identificadores_documentos.toLowerCase().includes(q))
+    );
+    return matchCat && matchQ;
+  });
+
+  const badgeEl = document.getElementById('pautas-count-badge');
+  if (badgeEl) badgeEl.innerText = `${filtered.length} exibidas`;
+
+  ultimasPautasVisiveis = filtered;
+  const tudoBtn = document.getElementById('btn-pautas-arquivar-tudo');
+  if (tudoBtn) tudoBtn.classList.toggle('hidden', showingArchivedPautas || !filtered.length);
+
+  limiteCards = CARDS_POR_VEZ;
+  renderCards(filtered);
+}
+
+function mostrarMaisPautas() {
+  limiteCards += CARDS_POR_VEZ;
+  renderCards(ultimasPautasVisiveis);
+}
+
+function renderCards(list) {
+  const container = document.getElementById('pautas-cards-container');
+  if (!container) return;
+
+  if (!list.length) {
+    container.innerHTML = showingArchivedPautas
+      ? `
+      <div class="bg-surface-container-lowest rounded-lg p-6 text-center shadow-sm flex flex-col items-center gap-2">
+        <span class="material-symbols-outlined text-[34px] text-on-surface-variant">inventory_2</span>
+        <p class="font-headline-sm text-headline-sm text-on-surface">Nenhuma pauta arquivada</p>
+        <p class="font-body-sm text-body-sm text-on-surface-variant">Pautas antigas arquivadas ficam aqui caso você precise consultá-las ou restaurá-las.</p>
+        <button onclick="togglePautasArquivadasView()" class="mt-1 px-4 py-1.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-sm text-label-sm font-bold" type="button">Voltar às ativas</button>
+      </div>
+      `
+      : `
+      <div class="bg-surface-container-lowest rounded-lg p-6 text-center shadow-sm flex flex-col items-center gap-2">
+        <span class="material-symbols-outlined text-[34px] text-on-surface-variant">search_off</span>
+        <p class="font-headline-sm text-headline-sm text-on-surface">Nenhuma pauta nesta janela/filtro</p>
+        <p class="font-body-sm text-body-sm text-on-surface-variant">Tente ampliar o período para 30 dias / Arquivo ou clique em "Buscar Recentes".</p>
+        <button onclick="setTimeFilter(0)" class="mt-1 px-4 py-1.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-sm text-label-sm font-bold" type="button">Mostrar Arquivo Completo</button>
+      </div>
+      `;
+    return;
+  }
+
+  const restantes = Math.max(0, list.length - limiteCards);
+  container.innerHTML = list.slice(0, limiteCards).map(p => {
+    const pautaId = p.id_pauta || p.id || '';
+    const score = p.pontuacao_editorial ?? p.score_relevancia ?? 0;
+    const dtInfo = parsePautaDate(p);
+
+    let borderClass = 'bg-outline-variant';
+    let badgeClass = 'bg-surface-container text-on-surface-variant';
+    if (p.prioridade === 'Emergência') {
+      borderClass = 'bg-error';
+      badgeClass = 'bg-error-container text-on-error-container';
+    } else if (p.prioridade === 'Alta') {
+      borderClass = 'bg-tertiary';
+      badgeClass = 'bg-tertiary-fixed text-on-tertiary-fixed';
+    } else if (p.prioridade === 'Média') {
+      borderClass = 'bg-primary';
+      badgeClass = 'bg-secondary-container text-on-secondary-container';
+    }
+
+    const thumbHtml = p.imagem_capa
+      ? `<img src="${escapeHtml(safeUrl(p.imagem_capa))}" alt="" class="w-20 h-16 rounded-lg object-cover shrink-0 bg-surface-container-low" onerror="this.style.display='none'"/>`
+      : '';
+    const archivedBadge = p.arquivada
+      ? `<span class="bg-amber-100 text-amber-950 font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">Arquivada</span>`
+      : '';
+    const cardArchiveBtn = p.arquivada
+      ? `<button onclick="event.stopPropagation(); restaurarPautaArquivada(${jsArg(pautaId)})" class="px-2.5 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-950 font-label-sm text-label-sm font-bold transition-colors flex items-center gap-1" type="button" title="Devolver pauta ao feed ativo">
+           <span class="material-symbols-outlined text-[14px]">unarchive</span>
+           Restaurar
+         </button>`
+      : `<button onclick="event.stopPropagation(); arquivarPauta(${jsArg(pautaId)})" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-sm text-label-sm font-semibold transition-colors flex items-center gap-1" type="button" title="Arquivar/remover do feed para destacar novas">
+           <span class="material-symbols-outlined text-[14px]">archive</span>
+           Arquivar
+         </button>`;
+
+    return `
+      <article data-pauta-id="${escapeHtml(pautaId)}"${p.arquivada ? ' data-arquivada="1"' : ''} class="bg-surface-container-lowest rounded-lg p-4 shadow-sm relative overflow-hidden flex flex-col gap-2.5 group hover:shadow-md transition-all cursor-pointer" onclick="openModal(${jsArg(pautaId)})">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 ${borderClass}"></div>
+
+        <div class="flex items-center justify-between pl-2 gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="${badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold uppercase flex items-center gap-1">
+              ${p.prioridade === 'Emergência' ? '<span class="w-1.5 h-1.5 rounded-full bg-error animate-ping"></span>' : ''}
+              ${escapeHtml(p.prioridade)} • ${score}
+            </span>
+            <span class="${dtInfo.badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">${escapeHtml(dtInfo.label)}</span>
+            ${archivedBadge}
+          </div>
+          <span class="text-on-surface-variant font-label-sm text-label-sm font-semibold truncate max-w-[140px]">${escapeHtml(p.fonte_principal)}</span>
+        </div>
+
+        <div class="pl-2 flex items-start gap-3 justify-between">
+          <div class="flex-1 min-w-0">
+            <h3 class="font-headline-sm text-headline-sm text-on-surface leading-snug group-hover:text-primary transition-colors">
+              ${escapeHtml(p.titulo_jornalistico)}
+            </h3>
+            <p class="font-body-sm text-body-sm text-on-surface-variant mt-1 line-clamp-2">
+              ${escapeHtml(p.resumo_3_linhas)}
+            </p>
+          </div>
+          ${thumbHtml}
+        </div>
+
+        <div class="pl-2 pt-1 flex items-center justify-between gap-2 text-on-surface-variant font-label-sm text-label-sm">
+          <div class="flex items-center gap-1 min-w-0">
+            <span class="material-symbols-outlined text-[15px] text-tertiary shrink-0">location_on</span>
+            <span class="truncate">${escapeHtml(p.bairros_locais_instituicoes || 'Imperatriz • MA')}</span>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            ${cardArchiveBtn}
+            <button onclick="event.stopPropagation(); window.open(${jsArg(safeUrl(p.url_original))}, '_blank', 'noopener')" class="px-2 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-semibold transition-colors flex items-center gap-1" type="button">
+              <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+              Fonte
+            </button>
+            <button onclick="event.stopPropagation(); openModal(${jsArg(pautaId)})" class="px-2.5 py-1 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors flex items-center gap-1" type="button">
+              <span>Dossiê</span>
+              <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('') + (restantes ? `
+    <div class="col-span-full flex justify-center py-2">
+      <button onclick="mostrarMaisPautas()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold" type="button">Mostrar mais ${Math.min(restantes, CARDS_POR_VEZ)} de ${restantes}</button>
+    </div>` : '');
+}

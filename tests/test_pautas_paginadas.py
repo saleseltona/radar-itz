@@ -11,6 +11,7 @@ import src.web_server as web_server
 from src.web_server import CAMPOS_FORA_DO_PAINEL, paginar_lista
 from tests.test_arquivar_lote import _pauta
 from tests import test_rotas_pesadas as rotas
+from tests.painel_fonte import painel_completo
 
 
 class TestPautasPaginadas(unittest.TestCase):
@@ -58,7 +59,7 @@ class TestPautasPaginadas(unittest.TestCase):
         self.assertEqual(paginar_lista([], "1", "10")["total_paginas"], 1)
 
     def test_painel_pede_campos_enxutos_e_desenha_aos_poucos(self) -> None:
-        html = (Path(web_server.__file__).resolve().parent.parent / "static" / "stitch_dashboard.html").read_text(encoding="utf-8")
+        html = painel_completo()
         self.assertEqual(html.count("/api/pautas?sort="), html.count("campos=painel"))
         self.assertIn("list.slice(0, limiteCards)", html)
         for campo in CAMPOS_FORA_DO_PAINEL:

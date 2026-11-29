@@ -8,13 +8,14 @@ import json
 import re
 import unittest
 from pathlib import Path
+from tests.painel_fonte import painel_completo
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 
 class TestLayoutMobileTransparencia(unittest.TestCase):
     def setUp(self) -> None:
-        self.html = (STATIC / "stitch_dashboard.html").read_text(encoding="utf-8")
+        self.html = painel_completo()
         self.js = (STATIC / "radar_transp_mobile.js").read_text(encoding="utf-8")
         self.css = (STATIC / "radar_transp_mobile.css").read_text(encoding="utf-8")
 
@@ -22,8 +23,9 @@ class TestLayoutMobileTransparencia(unittest.TestCase):
         self.assertIn('href="/static/radar_transp_mobile.css', self.html)
         pos_js = self.html.find('src="/static/radar_transp_mobile.js')
         self.assertGreater(pos_js, 0)
-        # Precisa rodar depois do script inline que define loadTransparenciaView/switchMainView.
-        self.assertGreater(pos_js, self.html.find("function loadTransparenciaView"))
+        # Precisa rodar depois dos scripts do painel que definem loadTransparenciaView/switchMainView.
+        self.assertIn("function loadTransparenciaView", self.html)
+        self.assertGreater(pos_js, self.html.find('src="/static/painel/painel_estatisticas.js'))
         self.assertIn('id="app-main-wrap"', self.html)
         self.assertIn("viewport-fit=cover", self.html)
 

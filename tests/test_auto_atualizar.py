@@ -468,6 +468,10 @@ class TestFrontend(unittest.TestCase):
         auth_js = (base / "radar_auth.js").read_text(encoding="utf-8")
         self.assertIn("options.radarSemPrompt", auth_js)
         self.assertIn("radarHasAdminToken", auth_js)
+        # Token recusado abre a tela "Entrar no Radar" (campo de senha), não o window.prompt.
+        self.assertNotIn("window.prompt", auth_js)
+        self.assertIn("Entrar no Radar", auth_js)
+        self.assertIn('type="password"', auth_js)
 
 
 if __name__ == "__main__":

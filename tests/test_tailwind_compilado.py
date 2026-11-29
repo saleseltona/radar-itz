@@ -7,9 +7,10 @@ import unittest
 from pathlib import Path
 
 from src import web_server
+from tests.painel_fonte import painel_completo
 
 RAIZ = Path(__file__).resolve().parent.parent
-HTML = (RAIZ / "static" / "stitch_dashboard.html").read_text(encoding="utf-8")
+HTML = painel_completo()
 CSS = (RAIZ / "static" / "radar_tailwind.css").read_text(encoding="utf-8")
 
 
