@@ -84,6 +84,72 @@ def run_radar_cycle(
 
     # 1. Registra início da execução
     db.start_execution(id_execucao, modo=modo)
+    try:
+        return _executar_ciclo(
+            id_execucao=id_execucao,
+            start_time=start_time,
+            delimiter=delimiter,
+            consultas_adicionais=consultas_adicionais,
+            db=db,
+            error_monitor=error_monitor,
+            source_manager=source_manager,
+            search_engine=search_engine,
+            deduplicator=deduplicator,
+            exporter=exporter,
+            report_gen=report_gen,
+        )
+    except Exception as exc:
+        registrar_falha_execucao(db, id_execucao, start_time, exc)
+        raise
+
+
+def situacao_da_execucao(fontes_consultadas: int, fontes_com_falha: int) -> str:
+    """CONCLUIDA no caso normal; PARCIAL quando mais da metade das fontes falhou."""
+    if fontes_consultadas > 0 and fontes_com_falha * 2 > fontes_consultadas:
+        return "PARCIAL"
+    return "CONCLUIDA"
+
+
+def registrar_falha_execucao(db: Any, id_execucao: str, start_time: float, exc: BaseException) -> None:
+    """Fecha a execução como FALHOU para ela não ficar presa em EM_ANDAMENTO no histórico."""
+    msg = mask_secrets(f"{type(exc).__name__}: {exc}")[:500]
+    logger.error("Execução %s falhou: %s", id_execucao, msg)
+    try:
+        db.finish_execution(
+            id_execucao=id_execucao,
+            fontes_consultadas=0,
+            fontes_com_falha=0,
+            paginas_lidas=0,
+            pautas_novas=0,
+            pautas_atualizadas=0,
+            duplicidades_eliminadas=0,
+            itens_descartados=0,
+            duracao_segundos=time.time() - start_time,
+            situacao_execucao="FALHOU",
+            resumo={"erro": msg},
+        )
+    except Exception as exc_registro:  # noqa: BLE001 - não esconder o erro original
+        logger.error(
+            "Não foi possível registrar a falha da execução %s: %s",
+            id_execucao,
+            mask_secrets(str(exc_registro)),
+        )
+
+
+def _executar_ciclo(
+    id_execucao: str,
+    start_time: float,
+    delimiter: str,
+    consultas_adicionais: Optional[List[str]],
+    db: Any,
+    error_monitor: ErrorMonitor,
+    source_manager: SourceManager,
+    search_engine: SearchEngine,
+    deduplicator: Deduplicator,
+    exporter: CSVExporter,
+    report_gen: ReportGenerator,
+) -> Dict[str, Any]:
+    """Coleta, processamento e exportação de um ciclo já registrado como EM_ANDAMENTO."""
 
     # 1.1 Sem DNS/internet, todas as fontes falhariam com o mesmo erro: encerra a execução
     # com um único registro em vez de marcar cada fonte como quebrada.
@@ -300,7 +366,8 @@ def run_radar_cycle(
         1 for f in todas_fontes_db if "bloqueio" in f.get("situacao_funcionamento", "").lower() or f.get("erro_identificado")
     )
 
-    # 6. Finaliza registro da execução no SQLite
+    # 6. Finaliza registro da execução (PARCIAL se mais da metade das fontes falhou)
+    situacao = situacao_da_execucao(len(fontes_carregadas), fontes_com_falha_contador)
     todas_pautas_consolidadas = db.get_all_pautas()
     db.finish_execution(
         id_execucao=id_execucao,
@@ -312,7 +379,7 @@ def run_radar_cycle(
         duplicidades_eliminadas=duplicidades_eliminadas_contador,
         itens_descartados=itens_descartados_contador,
         duracao_segundos=duracao,
-        situacao_execucao="CONCLUIDA",
+        situacao_execucao=situacao,
         resumo={
             "novas": len(pautas_novas_salvas),
             "atualizadas": pautas_atualizadas_contador,
@@ -354,7 +421,7 @@ def run_radar_cycle(
     )
 
     logger.info("=================================================================")
-    logger.info("Execução %s concluída com sucesso em %.2f segundos!", id_execucao, duracao)
+    logger.info("Execução %s terminou (%s) em %.2f segundos.", id_execucao, situacao, duracao)
     logger.info("- Pautas novas identificadas: %d", len(pautas_novas_salvas))
     logger.info("- Pautas atualizadas: %d", pautas_atualizadas_contador)
     logger.info("- Duplicidades eliminadas: %d", duplicidades_eliminadas_contador)
@@ -364,6 +431,7 @@ def run_radar_cycle(
 
     return {
         "id_execucao": id_execucao,
+        "situacao_execucao": situacao,
         "duracao_segundos": duracao,
         "fontes_consultadas": len(fontes_carregadas),
         "paginas_lidas": len(itens_coletados),

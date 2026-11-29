@@ -2179,9 +2179,26 @@ def get_auto_atualizador() -> AutoAtualizador:
     return _AUTO
 
 
+def recuperar_execucoes_presas(obter_db: Callable[[], Any]) -> int:
+    """Ao subir, fecha execuções que um reinício anterior deixou em EM_ANDAMENTO. Nunca impede a subida."""
+    try:
+        db = obter_db()
+        recuperar = getattr(db, "recover_interrupted_executions", None)
+        if not callable(recuperar):
+            return 0
+        total = int(recuperar() or 0)
+    except Exception as exc:  # noqa: BLE001 - o servidor sobe mesmo com o banco fora do ar
+        logger.warning("Não foi possível recuperar execuções interrompidas: %s", mask_secrets(str(exc)))
+        return 0
+    if total:
+        logger.info("Execuções interrompidas recuperadas ao iniciar: %d", total)
+    return total
+
+
 def run_web_server(host: str = "0.0.0.0", port: int = 8000) -> None:
     server = ThreadingHTTPServer((host, port), RadarAPIHandler)
     logger.info("Radar de Pautas de Imperatriz rodando em http://%s:%d", host, port)
+    recuperar_execucoes_presas(RadarAPIHandler.get_db)
     if agendador_servidor_habilitado(padrao=IS_RENDER):
         iniciar_agendador(get_auto_atualizador)
         logger.info("Agendador do servidor ligado (coleta sozinho e envia notificações).")

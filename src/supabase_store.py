@@ -9,11 +9,11 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.config import get_supabase_config, mask_secrets
-from src.database import _ids_lote, build_pncp_resumo_from_rows
+from src.database import IDADE_MINIMA_RECUPERACAO_S, _ids_lote, build_pncp_resumo_from_rows
 from src.pncp_analytics import (
     build_pncp_estatisticas,
     classify_pncp_contrato,
@@ -272,18 +272,14 @@ class SupabaseDatabase:
     # EXECUÇÕES E MONITORAMENTO
     # =========================================================================
 
-    def recover_interrupted_executions(self) -> int:
-        stuck = self.client.select(
-            "execucoes",
-            params={"select": "id_execucao", "situacao_execucao": "eq.EM_ANDAMENTO"},
-        )
+    def recover_interrupted_executions(self, idade_minima_s: float = IDADE_MINIMA_RECUPERACAO_S) -> int:
+        """Igual ao SQLite: só execuções EM_ANDAMENTO iniciadas há mais de `idade_minima_s`."""
+        limite = (datetime.now() - timedelta(seconds=max(0.0, idade_minima_s))).isoformat(timespec="seconds")
+        filtros = {"situacao_execucao": "eq.EM_ANDAMENTO", "data_horario": f"lt.{limite}"}
+        stuck = self.client.select("execucoes", params=dict(filtros, select="id_execucao"))
         if not stuck:
             return 0
-        self.client.patch(
-            "execucoes",
-            {"situacao_execucao": "eq.EM_ANDAMENTO"},
-            {"situacao_execucao": "INTERROMPIDA_RECUPERADA"},
-        )
+        self.client.patch("execucoes", filtros, {"situacao_execucao": "INTERROMPIDA_RECUPERADA"})
         return len(stuck)
 
     def start_execution(self, id_execucao: str, modo: str = "manual") -> None:
