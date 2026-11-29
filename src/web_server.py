@@ -223,6 +223,40 @@ class DadosTransparencia:
 
 # Rotas públicas pesadas (cruzamento, dispensas e exports): chamadas por minuto por IP. Folgado
 # para a rolagem do celular (cada página é uma chamada); o cache de linhas já tira o peso do banco.
+# Campos das pautas que o painel não mostra: ficam fora de /api/pautas?campos=painel.
+CAMPOS_FORA_DO_PAINEL = frozenset({
+    "descricao_detalhada",
+    "justificativa_pontuacao",
+    "detalhes_denuncia_json",
+    "titulo_normalizado",
+    "motivo_selecao",
+    "publico_afetado",
+})
+LIMITE_MAXIMO_PAGINA = 500
+
+
+def paginar_lista(itens: List[Dict[str, Any]], pagina: Any, limite: Any) -> Dict[str, Any]:
+    """Envelope de paginação ({items, total, pagina, limite, total_paginas}) com valores saneados."""
+    try:
+        limite_val = min(LIMITE_MAXIMO_PAGINA, max(1, int(str(limite))))
+    except ValueError:
+        limite_val = 50
+    total = len(itens)
+    total_paginas = max(1, -(-total // limite_val))
+    try:
+        pagina_val = min(total_paginas, max(1, int(str(pagina))))
+    except ValueError:
+        pagina_val = 1
+    inicio = (pagina_val - 1) * limite_val
+    return {
+        "items": itens[inicio:inicio + limite_val],
+        "total": total,
+        "pagina": pagina_val,
+        "limite": limite_val,
+        "total_paginas": total_paginas,
+    }
+
+
 MAX_PESADAS_POR_IP = 60
 
 
@@ -1165,6 +1199,12 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                     except ValueError:
                         pass
                 pautas = filtradas
+            if query.get("campos", [""])[0].strip().lower() == "painel":
+                pautas = [{k: v for k, v in p.items() if k not in CAMPOS_FORA_DO_PAINEL} for p in pautas]
+            limite_str = query.get("limite", [""])[0].strip()
+            if limite_str:
+                self.send_json_response(paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str))
+                return
             self.send_json_response(pautas)
             return
 

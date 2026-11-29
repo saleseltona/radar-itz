@@ -1528,6 +1528,8 @@
     let showingArchivedPautas = false;
     let archivedPautasCount = 0;
     let ultimasPautasVisiveis = [];
+    const CARDS_POR_VEZ = 60;
+    let limiteCards = CARDS_POR_VEZ;
     let currentOpenPautaId = '';
     let currentPncpYear = '';
     let currentPncpOrgao = '';
@@ -1632,11 +1634,11 @@
     async function loadPautasAndStats() {
       try {
         const reqs = [
-          pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}`),
+          pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&campos=painel`),
           pncpFetch('/api/stats'),
         ];
         if (showingArchivedPautas) {
-          reqs.push(pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only`));
+          reqs.push(pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only&campos=painel`));
         }
         const [resPautas, resStats, resArq] = await Promise.all(reqs);
         pautasData = await resPautas.json();
@@ -1930,7 +1932,13 @@
       const tudoBtn = document.getElementById('btn-pautas-arquivar-tudo');
       if (tudoBtn) tudoBtn.classList.toggle('hidden', showingArchivedPautas || !filtered.length);
 
+      limiteCards = CARDS_POR_VEZ;
       renderCards(filtered);
+    }
+
+    function mostrarMaisPautas() {
+      limiteCards += CARDS_POR_VEZ;
+      renderCards(ultimasPautasVisiveis);
     }
 
     function renderCards(list) {
@@ -1958,7 +1966,8 @@
         return;
       }
 
-      container.innerHTML = list.map(p => {
+      const restantes = Math.max(0, list.length - limiteCards);
+      container.innerHTML = list.slice(0, limiteCards).map(p => {
         const pautaId = p.id_pauta || p.id || '';
         const score = p.pontuacao_editorial ?? p.score_relevancia ?? 0;
         const dtInfo = parsePautaDate(p);
@@ -2039,7 +2048,10 @@
             </div>
           </article>
         `;
-      }).join('');
+      }).join('') + (restantes ? `
+        <div class="col-span-full flex justify-center py-2">
+          <button onclick="mostrarMaisPautas()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold" type="button">Mostrar mais ${Math.min(restantes, CARDS_POR_VEZ)} de ${restantes}</button>
+        </div>` : '');
     }
 
     // ---------------------------
