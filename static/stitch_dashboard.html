@@ -389,7 +389,7 @@
             </div>
 
             <div id="hero-acoes" class="flex items-center gap-2 flex-wrap">
-              <a href="/clipping" target="_blank" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md font-bold shadow hover:bg-surface-bright transition-all">
+              <a href="/clipping" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md font-bold shadow hover:bg-surface-bright transition-all">
                 <span class="material-symbols-outlined text-[17px]">newspaper</span>
                 Clipping Diário
               </a>
@@ -671,10 +671,10 @@
               <div id="telemetria-alertas" class="flex flex-col gap-1.5"></div>
 
               <div class="flex items-center gap-2 pt-1">
-                <a id="link-ana-oficial" href="https://www.snirh.gov.br/hidrotelemetria/gerarGrafico.aspx" target="_blank" class="flex-1 text-center px-3 py-1.5 rounded-full bg-primary-fixed hover:bg-primary hover:text-on-primary text-on-primary-fixed font-label-sm text-label-sm font-bold transition-colors">
+                <a id="link-ana-oficial" href="https://www.snirh.gov.br/hidrotelemetria/gerarGrafico.aspx" target="_blank" rel="noopener noreferrer" class="flex-1 text-center px-3 py-1.5 rounded-full bg-primary-fixed hover:bg-primary hover:text-on-primary text-on-primary-fixed font-label-sm text-label-sm font-bold transition-colors">
                   SNIRH / ANA
                 </a>
-                <a id="link-defesa-civil" href="https://imperatriz.ma.gov.br/defesa-civil" target="_blank" class="flex-1 text-center px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-semibold transition-colors">
+                <a id="link-defesa-civil" href="https://imperatriz.ma.gov.br/defesa-civil" target="_blank" rel="noopener noreferrer" class="flex-1 text-center px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-semibold transition-colors">
                   Defesa Civil
                 </a>
               </div>
@@ -1239,7 +1239,7 @@
         </div>
 
         <div class="pt-3 border-t border-surface-container flex items-center justify-between flex-wrap gap-2">
-          <a id="modal-link-original" href="#" target="_blank" class="inline-flex items-center gap-1.5 text-primary font-label-lg text-label-lg font-bold hover:underline">
+          <a id="modal-link-original" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-primary font-label-lg text-label-lg font-bold hover:underline">
             <span>Acessar Documento / Matéria Original</span>
             <span class="material-symbols-outlined text-[16px]">open_in_new</span>
           </a>
@@ -1451,7 +1451,7 @@
       <div class="bg-surface-container-low rounded-xl p-3.5 border border-surface-container flex flex-col gap-1.5 text-xs">
         <div class="flex items-start justify-between gap-2">
           <span id="pncp-edit-fornecedor" class="font-bold text-on-surface text-sm leading-snug"></span>
-          <a id="pncp-edit-link" href="#" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed hover:bg-primary hover:text-on-primary font-bold shrink-0">
+          <a id="pncp-edit-link" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed hover:bg-primary hover:text-on-primary font-bold shrink-0">
             <span>Conferir no PNCP</span>
             <span class="material-symbols-outlined text-[13px]">open_in_new</span>
           </a>
@@ -1564,6 +1564,23 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
+    }
+
+    // Só deixa passar links http(s): bloqueia javascript:, data: e afins vindos de dados coletados.
+    function safeUrl(u, fallback = '#') {
+      const txt = String(u == null ? '' : u).trim();
+      if (!txt) return fallback;
+      try {
+        const parsed = new URL(txt, window.location.href);
+        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    // Argumento seguro para atributos onclick="f(...)": vira literal JS entre aspas e escapado para HTML.
+    function jsArg(v) {
+      return escapeHtml(JSON.stringify(String(v == null ? '' : v)));
     }
 
     function formatBRL(val) {
@@ -1729,7 +1746,7 @@
 
       const mediaHtml = top.imagem_capa
         ? `<div class="lg:col-span-5 relative min-h-[220px] lg:min-h-[270px] bg-surface-container-high overflow-hidden">
-             <img src="${escapeHtml(top.imagem_capa)}" alt="Capa: ${escapeHtml(top.titulo_jornalistico)}" data-cat="${escapeHtml(top.categoria)}" data-fonte="${escapeHtml(top.fonte_principal)}" data-date="${escapeHtml(dtInfo.label)}" class="w-full h-full object-cover" onerror="handleCapaImgError(this)"/>
+             <img src="${escapeHtml(safeUrl(top.imagem_capa))}" alt="Capa: ${escapeHtml(top.titulo_jornalistico)}" data-cat="${escapeHtml(top.categoria)}" data-fonte="${escapeHtml(top.fonte_principal)}" data-date="${escapeHtml(dtInfo.label)}" class="w-full h-full object-cover" onerror="handleCapaImgError(this)"/>
              <div class="absolute top-3 left-3 px-3 py-1 rounded-full bg-on-surface/80 backdrop-blur-md text-surface font-label-sm text-label-sm font-bold uppercase tracking-wider">
                Capa do Radar
              </div>
@@ -1749,7 +1766,7 @@
                 <span class="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-bold">${escapeHtml(top.prioridade)} • ${score}/100</span>
                 <span class="text-xs font-semibold text-primary">${escapeHtml(top.fonte_principal)}</span>
               </div>
-              <h2 onclick="openModal('${escapeHtml(pautaId)}')" class="cursor-pointer font-headline-lg text-headline-lg text-on-surface hover:text-primary transition-colors leading-snug">
+              <h2 onclick="openModal(${jsArg(pautaId)})" class="cursor-pointer font-headline-lg text-headline-lg text-on-surface hover:text-primary transition-colors leading-snug">
                 ${escapeHtml(top.titulo_jornalistico)}
               </h2>
               <p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
@@ -1762,15 +1779,15 @@
                 <span>${escapeHtml(top.bairros_locais_instituicoes || 'Imperatriz - MA')}</span>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <a href="${escapeHtml(top.url_original || '#')}" target="_blank" class="px-3.5 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors">
+                <a href="${escapeHtml(safeUrl(top.url_original, '#'))}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors">
                   <span class="material-symbols-outlined text-[16px]">open_in_new</span>
                   Matéria Original
                 </a>
-                <button onclick="arquivarPauta('${escapeHtml(pautaId)}')" class="px-3.5 py-2 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors" type="button" title="Arquivar esta pauta e destacar a próxima matéria na capa">
+                <button onclick="arquivarPauta(${jsArg(pautaId)})" class="px-3.5 py-2 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors" type="button" title="Arquivar esta pauta e destacar a próxima matéria na capa">
                   <span class="material-symbols-outlined text-[16px]">archive</span>
                   Arquivar
                 </button>
-                <button onclick="openModal('${escapeHtml(pautaId)}')" class="px-4 py-2 rounded-full bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-bold shadow-sm flex items-center gap-1 transition-colors" type="button">
+                <button onclick="openModal(${jsArg(pautaId)})" class="px-4 py-2 rounded-full bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-bold shadow-sm flex items-center gap-1 transition-colors" type="button">
                   <span>Abrir Dossiê Completo</span>
                   <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
                 </button>
@@ -1960,23 +1977,23 @@
         }
 
         const thumbHtml = p.imagem_capa
-          ? `<img src="${escapeHtml(p.imagem_capa)}" alt="" class="w-20 h-16 rounded-lg object-cover shrink-0 bg-surface-container-low" onerror="this.style.display='none'"/>`
+          ? `<img src="${escapeHtml(safeUrl(p.imagem_capa))}" alt="" class="w-20 h-16 rounded-lg object-cover shrink-0 bg-surface-container-low" onerror="this.style.display='none'"/>`
           : '';
         const archivedBadge = p.arquivada
           ? `<span class="bg-amber-100 text-amber-950 font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">Arquivada</span>`
           : '';
         const cardArchiveBtn = p.arquivada
-          ? `<button onclick="event.stopPropagation(); restaurarPautaArquivada('${escapeHtml(pautaId)}')" class="px-2.5 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-950 font-label-sm text-label-sm font-bold transition-colors flex items-center gap-1" type="button" title="Devolver pauta ao feed ativo">
+          ? `<button onclick="event.stopPropagation(); restaurarPautaArquivada(${jsArg(pautaId)})" class="px-2.5 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-950 font-label-sm text-label-sm font-bold transition-colors flex items-center gap-1" type="button" title="Devolver pauta ao feed ativo">
                <span class="material-symbols-outlined text-[14px]">unarchive</span>
                Restaurar
              </button>`
-          : `<button onclick="event.stopPropagation(); arquivarPauta('${escapeHtml(pautaId)}')" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-sm text-label-sm font-semibold transition-colors flex items-center gap-1" type="button" title="Arquivar/remover do feed para destacar novas">
+          : `<button onclick="event.stopPropagation(); arquivarPauta(${jsArg(pautaId)})" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-sm text-label-sm font-semibold transition-colors flex items-center gap-1" type="button" title="Arquivar/remover do feed para destacar novas">
                <span class="material-symbols-outlined text-[14px]">archive</span>
                Arquivar
              </button>`;
 
         return `
-          <article data-pauta-id="${escapeHtml(pautaId)}"${p.arquivada ? ' data-arquivada="1"' : ''} class="bg-surface-container-lowest rounded-lg p-4 shadow-sm relative overflow-hidden flex flex-col gap-2.5 group hover:shadow-md transition-all cursor-pointer" onclick="openModal('${escapeHtml(pautaId)}')">
+          <article data-pauta-id="${escapeHtml(pautaId)}"${p.arquivada ? ' data-arquivada="1"' : ''} class="bg-surface-container-lowest rounded-lg p-4 shadow-sm relative overflow-hidden flex flex-col gap-2.5 group hover:shadow-md transition-all cursor-pointer" onclick="openModal(${jsArg(pautaId)})">
             <div class="absolute left-0 top-0 bottom-0 w-1.5 ${borderClass}"></div>
 
             <div class="flex items-center justify-between pl-2 gap-2 flex-wrap">
@@ -2010,11 +2027,11 @@
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 ${cardArchiveBtn}
-                <button onclick="event.stopPropagation(); window.open('${escapeHtml(p.url_original || '#')}', '_blank')" class="px-2 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-semibold transition-colors flex items-center gap-1" type="button">
+                <button onclick="event.stopPropagation(); window.open(${jsArg(safeUrl(p.url_original))}, '_blank', 'noopener')" class="px-2 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-semibold transition-colors flex items-center gap-1" type="button">
                   <span class="material-symbols-outlined text-[14px]">open_in_new</span>
                   Fonte
                 </button>
-                <button onclick="event.stopPropagation(); openModal('${escapeHtml(pautaId)}')" class="px-2.5 py-1 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors flex items-center gap-1" type="button">
+                <button onclick="event.stopPropagation(); openModal(${jsArg(pautaId)})" class="px-2.5 py-1 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors flex items-center gap-1" type="button">
                   <span>Dossiê</span>
                   <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
                 </button>
@@ -2107,7 +2124,7 @@
             const [yr, mo] = s.mes.split('-');
             const label = mo && yr ? `${mo}/${yr.slice(2)}` : s.mes;
             return `
-              <div onclick="openPncpModal('${escapeHtml(yr || '')}', '${escapeHtml(currentPncpOrgao)}')" class="flex-1 h-full flex flex-col justify-end items-center gap-1 group relative cursor-pointer" title="${escapeHtml(s.mes)}: ${formatBRL(s.valor_global)} (${s.contratos} contratos)">
+              <div onclick="openPncpModal(${jsArg(yr || '')}, ${jsArg(currentPncpOrgao)})" class="flex-1 h-full flex flex-col justify-end items-center gap-1 group relative cursor-pointer" title="${escapeHtml(s.mes)}: ${formatBRL(s.valor_global)} (${s.contratos} contratos)">
                 <div class="hidden group-hover:block absolute -top-2 bg-inverse-surface text-inverse-on-surface px-2 py-1 rounded text-[10px] font-bold shadow z-20 whitespace-nowrap pointer-events-none">
                   ${escapeHtml(label)}: ${formatBRLCompact(s.valor_global)} (${s.contratos})
                 </div>
@@ -2187,7 +2204,7 @@
           <td class="py-2.5 pr-2 font-bold text-on-surface whitespace-nowrap">${formatBRLCompact(c.valor_global)}${retBadge}</td>
           <td class="py-2.5 text-right whitespace-nowrap">
             <span class="text-[11px] text-on-surface-variant mr-1">${escapeHtml(c.data_publicacao || c.ano_contrato)}</span>
-            <a href="${escapeHtml(c.url_pncp || 'https://pncp.gov.br')}" target="_blank" class="text-primary font-bold hover:underline mr-1" title="Abrir no PNCP">
+            <a href="${escapeHtml(safeUrl(c.url_pncp, 'https://pncp.gov.br'))}" target="_blank" rel="noopener noreferrer" class="text-primary font-bold hover:underline mr-1" title="Abrir no PNCP">
               <span class="material-symbols-outlined text-[15px] align-middle">open_in_new</span>
             </a>
             <button type="button" data-ctrl="${escapeHtml(c.numero_controle_pncp || '')}" onclick="openPncpEditModal(this.dataset.ctrl)" class="inline-flex items-center justify-center p-1 rounded-full hover:bg-tertiary-fixed text-on-surface-variant hover:text-on-surface transition-colors align-middle" title="Editar / retificar valor deste contrato">
@@ -2375,7 +2392,7 @@
             </td>
             <td class="py-2.5 text-right whitespace-nowrap">
               <div class="inline-flex items-center justify-end gap-1.5">
-                <a href="${escapeHtml(c.url_pncp || 'https://pncp.gov.br')}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed hover:bg-primary hover:text-on-primary font-bold">
+                <a href="${escapeHtml(safeUrl(c.url_pncp, 'https://pncp.gov.br'))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed hover:bg-primary hover:text-on-primary font-bold">
                   <span>Abrir</span>
                   <span class="material-symbols-outlined text-[14px]">open_in_new</span>
                 </a>
@@ -2876,7 +2893,7 @@
       document.getElementById('pncp-edit-meta').innerText =
         `Contrato ${c.numero_contrato || '-'} • Proc. ${c.processo || '-'} • Controle ${c.numero_controle_pncp}`;
       document.getElementById('pncp-edit-objeto').innerText = c.objeto || 'Objeto não detalhado';
-      document.getElementById('pncp-edit-link').href = c.url_pncp || 'https://pncp.gov.br';
+      document.getElementById('pncp-edit-link').href = safeUrl(c.url_pncp, 'https://pncp.gov.br');
       document.getElementById('pncp-edit-orig-valor').innerText = formatBRL(origVal);
 
       const valorInput = document.getElementById('pncp-edit-valor');
@@ -3281,7 +3298,7 @@
           const statusCls = isBlocked ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800';
           const statusLbl = isBlocked ? 'LOGIN WALL' : 'ONLINE';
           return `
-            <a href="${escapeHtml(f.url)}" target="_blank" class="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 transition-colors">
+            <a href="${escapeHtml(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer" class="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 transition-colors">
               <div class="min-w-0">
                 <p class="font-label-md text-label-md text-on-surface font-semibold truncate">${escapeHtml(f.nome)}</p>
                 <p class="font-body-sm text-body-sm text-on-surface-variant truncate">${escapeHtml(f.tipo)} • ${escapeHtml(f.situacao_funcionamento || 'Cadastrada')}</p>
@@ -3313,7 +3330,7 @@
               <p class="text-xs text-on-surface-variant">${escapeHtml(f.observacoes_limitacoes || f.erro_identificado || 'Monitoramento regular')}</p>
               <div class="flex items-center justify-between text-[11px] pt-1 border-t border-surface-container">
                 <span class="text-on-surface-variant truncate max-w-[200px]">${escapeHtml(f.temas || '')}</span>
-                <a href="${escapeHtml(f.url)}" target="_blank" class="text-primary font-bold hover:underline shrink-0">Visitar ↗</a>
+                <a href="${escapeHtml(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer" class="text-primary font-bold hover:underline shrink-0">Visitar ↗</a>
               </div>
             </div>
           `;
@@ -3377,7 +3394,7 @@
                   <span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-[10px] font-bold uppercase">${escapeHtml(item.status_apuracao || 'Pendente')}</span>
                   <h4 class="font-headline-sm text-headline-sm text-on-surface mt-1">${escapeHtml(item.titulo_jornalistico || item.id_pauta)}</h4>
                 </div>
-                <button onclick="closeModal('pendencias-modal'); openModal('${escapeHtml(item.id_pauta)}')" class="px-3 py-1 rounded-full bg-primary text-on-primary text-xs font-bold shrink-0" type="button">Abrir Dossiê</button>
+                <button onclick="closeModal('pendencias-modal'); openModal(${jsArg(item.id_pauta)})" class="px-3 py-1 rounded-full bg-primary text-on-primary text-xs font-bold shrink-0" type="button">Abrir Dossiê</button>
               </div>
               <p class="text-xs text-on-surface"><strong>Questão pendente:</strong> ${escapeHtml(item.questao_pendente)}</p>
               <p class="text-xs text-on-surface-variant"><strong>Documento / Órgão:</strong> ${escapeHtml(item.documento_necessario)} • ${escapeHtml(item.instituicao_ou_pessoa_a_consultar)}</p>
@@ -3416,7 +3433,7 @@
         if (alertasBox && Array.isArray(t.alertas_locais) && t.alertas_locais.length) {
           alertasBox.innerHTML = '<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Alertas climáticos / rio nas pautas:</span>' +
             t.alertas_locais.map(a => `
-              <a href="${escapeHtml(a.url_original || '#')}" target="_blank" class="p-2 rounded-lg bg-error-container/50 hover:bg-error-container text-on-error-container text-[11px] font-semibold line-clamp-2 transition-colors">
+              <a href="${escapeHtml(safeUrl(a.url_original, '#'))}" target="_blank" rel="noopener noreferrer" class="p-2 rounded-lg bg-error-container/50 hover:bg-error-container text-on-error-container text-[11px] font-semibold line-clamp-2 transition-colors">
                 ${escapeHtml(a.data_publicacao || '')} — ${escapeHtml(a.titulo_jornalistico)}
               </a>
             `).join('');
@@ -3457,7 +3474,7 @@
       const coverWrap = document.getElementById('modal-cover-wrap');
       if (coverWrap) {
         if (p.imagem_capa) {
-          coverWrap.innerHTML = `<img src="${escapeHtml(p.imagem_capa)}" alt="Imagem de capa" class="w-full h-56 object-cover" onerror="document.getElementById('modal-cover-wrap').classList.add('hidden')"/>`;
+          coverWrap.innerHTML = `<img src="${escapeHtml(safeUrl(p.imagem_capa))}" alt="Imagem de capa" class="w-full h-56 object-cover" onerror="document.getElementById('modal-cover-wrap').classList.add('hidden')"/>`;
           coverWrap.classList.remove('hidden');
         } else {
           coverWrap.innerHTML = '';
@@ -3475,7 +3492,7 @@
       }
       document.getElementById('modal-evidencias').innerText = evid;
 
-      document.getElementById('modal-link-original').href = p.url_original || '#';
+      document.getElementById('modal-link-original').href = safeUrl(p.url_original);
 
       const prioBadge = document.getElementById('modal-badge-prio');
       prioBadge.innerText = p.prioridade;
@@ -3588,7 +3605,7 @@
         const pid = p.id_pauta || p.id || '';
         const dt = parsePautaDate(p);
         return `
-          <button onclick="toggleNotificationsDropdown(false); openModal('${escapeHtml(pid)}')" class="w-full text-left p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col gap-1" type="button">
+          <button onclick="toggleNotificationsDropdown(false); openModal(${jsArg(pid)})" class="w-full text-left p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col gap-1" type="button">
             <div class="flex items-center justify-between text-[10px] font-bold">
               <span class="text-error uppercase">${escapeHtml(p.prioridade)}</span>
               <span class="text-on-surface-variant">${escapeHtml(dt.label)}</span>
@@ -3776,7 +3793,7 @@
                   <p class="text-[11px] text-on-error-container font-medium">${escapeHtml(c.motivo_alerta || '')}</p>
                   <p class="text-[11px] text-on-surface-variant line-clamp-1">${escapeHtml(c.objeto || '')}</p>
                   <div class="flex items-center justify-end gap-2 pt-1">
-                    <a href="${escapeHtml(c.url_pncp || 'https://pncp.gov.br')}" target="_blank" class="text-[11px] font-bold text-primary hover:underline">Abrir PNCP ↗</a>
+                    <a href="${escapeHtml(safeUrl(c.url_pncp, 'https://pncp.gov.br'))}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-primary hover:underline">Abrir PNCP ↗</a>
                     <button type="button" data-ctrl="${escapeHtml(c.numero_controle_pncp || '')}" onclick="openPncpEditModal(this.dataset.ctrl)" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container-lowest hover:bg-tertiary-fixed text-on-surface font-bold text-[11px] shadow-sm">
                       <span class="material-symbols-outlined text-[13px]">edit</span> Editar
                     </button>
@@ -3807,7 +3824,7 @@
                   <div class="flex items-center justify-between text-[10px]">
                     <span class="text-on-surface-variant">${escapeHtml(c.orgao_sigla)} • ${escapeHtml(c.data_publicacao || c.ano_contrato)}</span>
                     <div class="flex items-center gap-2">
-                      <a href="${escapeHtml(c.url_pncp || '#')}" target="_blank" class="text-primary font-bold hover:underline">PNCP ↗</a>
+                      <a href="${escapeHtml(safeUrl(c.url_pncp, '#'))}" target="_blank" rel="noopener noreferrer" class="text-primary font-bold hover:underline">PNCP ↗</a>
                       <button type="button" data-ctrl="${escapeHtml(c.numero_controle_pncp || '')}" onclick="openPncpEditModal(this.dataset.ctrl)" class="font-bold text-on-surface hover:text-primary">Editar</button>
                     </div>
                   </div>
@@ -3849,7 +3866,7 @@
                   <p class="font-semibold text-on-surface truncate">${escapeHtml(c.fornecedor_nome || '-')}</p>
                   <div class="flex items-center justify-between text-[11px] text-on-surface-variant">
                     <span class="truncate max-w-[180px]">${escapeHtml(c.objeto || '')}</span>
-                    <a href="${escapeHtml(c.url_pncp || '#')}" target="_blank" class="text-primary font-bold hover:underline shrink-0">PNCP ↗</a>
+                    <a href="${escapeHtml(safeUrl(c.url_pncp, '#'))}" target="_blank" rel="noopener noreferrer" class="text-primary font-bold hover:underline shrink-0">PNCP ↗</a>
                   </div>
                 </div>
               `;
@@ -3969,7 +3986,7 @@
             </td>
             <td class="py-2.5 text-right whitespace-nowrap">
               <div class="inline-flex items-center justify-end gap-1.5">
-                <a href="${escapeHtml(c.url_pncp || 'https://pncp.gov.br')}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed hover:bg-primary hover:text-on-primary font-bold">
+                <a href="${escapeHtml(safeUrl(c.url_pncp, 'https://pncp.gov.br'))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed hover:bg-primary hover:text-on-primary font-bold">
                   <span>Abrir</span>
                   <span class="material-symbols-outlined text-[14px]">open_in_new</span>
                 </a>
@@ -4445,7 +4462,7 @@
           const cls = stStyle[r.status_pncp] || 'bg-surface-container text-on-surface-variant';
           const tipoCls = r.tipo_contratacao === 'Inexigibilidade' ? 'bg-tertiary-fixed text-on-tertiary-fixed' : 'bg-secondary-container text-on-secondary-container';
           const btn = r.pncp_match_url
-            ? `<a href="${escapeHtml(r.pncp_match_url)}" target="_blank" class="px-2.5 py-1 rounded-full bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary text-[11px] font-bold">PNCP ↗</a>`
+            ? `<a href="${escapeHtml(safeUrl(r.pncp_match_url))}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-full bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary text-[11px] font-bold">PNCP ↗</a>`
             : `<button type="button" data-q="${escapeHtml(r.fornecedor_doc || r.fornecedor_nome)}" onclick="openPncpModal(currentTranspYear, '', this.dataset.q, '', 'maior_valor')" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-primary-fixed text-on-surface text-[11px] font-bold">Buscar</button>`;
           return `
             <tr class="hover:bg-surface-container-low/60">
@@ -4642,7 +4659,7 @@
       loadAllData();
     });
   </script>
-  <script src="/static/radar_transp_mobile.js?v=3" defer></script>
+  <script src="/static/radar_transp_mobile.js?v=4" defer></script>
   <script src="/static/radar_feed.js?v=2" defer></script>
 </body>
 </html>

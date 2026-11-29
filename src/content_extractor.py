@@ -12,6 +12,20 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 
+def url_http_ou_vazio(url: Any) -> str:
+    """Devolve a URL só se for http(s) com host; qualquer outra coisa (javascript:, data:, lixo) vira ""."""
+    txt = str(url or "").strip()
+    if not txt:
+        return ""
+    try:
+        parsed = urlparse(txt)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return ""
+    return txt
+
+
 class TextStripper(HTMLParser):
     """Parser HTML padrão para extrair texto limpo sem tags nem scripts."""
 

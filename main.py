@@ -22,7 +22,7 @@ from src.config import (
     get_configured_integrations,
     mask_secrets,
 )
-from src.content_extractor import ContentExtractor
+from src.content_extractor import ContentExtractor, url_http_ou_vazio
 from src.database import RadarDatabase, get_database
 from src.deduplicator import Deduplicator
 from src.editorial_classifier import EditorialClassifier
@@ -210,6 +210,10 @@ def _executar_ciclo(
 
     # 4. Processamento individual de cada descoberta
     for raw_item in itens_coletados:
+        # Links e capas vêm de sites de terceiros: só http(s) entra no banco e no painel.
+        raw_item["url"] = url_http_ou_vazio(raw_item.get("url"))
+        if raw_item.get("imagem_capa"):
+            raw_item["imagem_capa"] = url_http_ou_vazio(raw_item.get("imagem_capa"))
         url = raw_item.get("url", "")
         titulo = raw_item.get("titulo", "Sem título")
 

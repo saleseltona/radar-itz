@@ -95,6 +95,50 @@ class TestSegurancaWeb(unittest.TestCase):
                 resp_headers[k.strip().lower()] = v.strip()
         return int(lines[0].split(" ", 2)[1]), resp_headers, resp_body
 
+
+    # --- Links seguros, CSP e cabeçalhos ------------------------------------
+
+    def test_painel_tem_csp_e_nao_pode_ser_embutido(self) -> None:
+        status, headers, _ = self.call("GET", "/")
+        self.assertEqual(status, 200)
+        csp = headers.get("content-security-policy", "")
+        self.assertIn("connect-src 'self'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertEqual(headers.get("x-frame-options"), "DENY")
+        self.assertNotIn("strict-transport-security", headers)
+
+    def test_hsts_no_render(self) -> None:
+        os.environ["RENDER"] = "true"
+        _, headers, _ = self.call("GET", "/health")
+        self.assertIn("max-age=", headers.get("strict-transport-security", ""))
+
+    def test_json_sem_cors_aberto(self) -> None:
+        status, headers, _ = self.call("GET", "/api/fontes")
+        self.assertEqual(status, 200)
+        self.assertNotIn("access-control-allow-origin", headers)
+
+    def test_url_http_ou_vazio(self) -> None:
+        from src.content_extractor import url_http_ou_vazio
+
+        self.assertEqual(url_http_ou_vazio("https://g1.globo.com/ma/"), "https://g1.globo.com/ma/")
+        self.assertEqual(url_http_ou_vazio(" http://imperatriz.ma.gov.br/x "), "http://imperatriz.ma.gov.br/x")
+        for ruim in ("javascript:alert(1)", "JavaScript:fetch('//x')", "data:text/html,<b>", "//sem-esquema.com", "", None, "https://"):
+            with self.subTest(ruim=ruim):
+                self.assertEqual(url_http_ou_vazio(ruim), "")
+
+    def test_painel_nao_interpola_dados_crus_em_onclick_nem_em_links(self) -> None:
+        import re
+
+        html = (Path(web_server.STATIC_DIR) / "stitch_dashboard.html").read_text(encoding="utf-8")
+        # Dentro de onclick, escapeHtml entre aspas simples é decodificado antes do JS: use jsArg.
+        self.assertIsNone(re.search(r"onclick=\"[^\"]*'\$\{escapeHtml\(", html))
+        # Todo href/src vindo de dados passa por safeUrl (bloqueia javascript:).
+        for m in re.finditer(r'(?:href|src)="\$\{escapeHtml\(([^"]*)\)\}"', html):
+            self.assertTrue(m.group(1).startswith("safeUrl("), m.group(0)[:120])
+        self.assertNotIn(".href = p.url_original", html)
+        self.assertNotIn(".href = c.url_pncp", html)
+
     # --- Arquivos estáticos -------------------------------------------------
 
     def test_static_serve_arquivo_legitimo(self) -> None:
