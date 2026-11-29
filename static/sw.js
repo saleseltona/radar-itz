@@ -2,14 +2,14 @@
  * Service worker do Radar de Pautas (app instalado na Tela de Início).
  *
  * Notificações push e um cache básico para abrir sem internet:
- * - páginas (/ e /dashboard) e arquivos de /static/: rede primeiro; o cache só
+ * - páginas (/ e /dashboard) e arquivos de /static/ (inclui o Tailwind compilado): rede primeiro; o cache só
  *   entra quando não há conexão, então com internet o painel mostra sempre o servidor;
- * - Tailwind e fontes (CDN): usa o que já foi baixado e renova em segundo plano.
+ * - fontes do Google (CDN): usa o que já foi baixado e renova em segundo plano.
  * As respostas da API não passam por aqui: o último carregamento da aba
  * Transparência fica no próprio aparelho (radar_transp_mobile.js), com "dados de [data/hora]".
  */
-var CACHE = 'radar-shell-v4';
-var CDN = ['https://cdn.tailwindcss.com', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
+var CACHE = 'radar-shell-v5';
+var CDN = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (event) {
