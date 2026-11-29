@@ -16,8 +16,20 @@ from src.config import VERIFIED_CORPUS_PATH, mask_secrets
 from src.content_extractor import ContentExtractor
 from src.database import RadarDatabase
 from src.error_monitor import ErrorMonitor
+from src.url_segura import UrlNaoPublica, abrir_url_publica
 
 logger = logging.getLogger("radar_imperatriz.collector")
+
+ORIGEM_COPIA_VERIFICADA = "copia_verificada"
+
+
+def _copia_verificada(cached: Dict[str, Any], erro: str) -> Dict[str, Any]:
+    """Dados do repositório verificado usados porque o link direto falhou: o chamador vê a origem
+    e não marca a fonte como acessível."""
+    dados = dict(cached)
+    dados["origem"] = ORIGEM_COPIA_VERIFICADA
+    dados["erro_link_direto"] = erro
+    return dados
 
 
 class PageCollector:
@@ -88,7 +100,7 @@ class PageCollector:
                     "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
                 },
             )
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with abrir_url_publica(req, timeout=self.timeout) as resp:
                 status_code = resp.getcode()
                 raw_bytes = resp.read(250_000)  # Limite seguro de 250 KB
                 charset = resp.headers.get_content_charset() or "utf-8"
@@ -120,18 +132,22 @@ class PageCollector:
                     "imagem_capa": cover_image,
                 }
                 if cached_verified:
-                    # Mescla dados estruturados verificados
-                    cached_verified.update(dados)
-                    dados = cached_verified
+                    # Mescla dados estruturados verificados (cópia: o corpus em memória não muda)
+                    dados = dict(cached_verified, **dados)
 
                 return True, f"HTTP {status_code} - Leitura concluída ({len(sanitized_text)} caracteres)", dados
+
+        except UrlNaoPublica as bloqueio:
+            err_msg = f"Endereço recusado pelo coletor: {bloqueio.reason}"
+            self.error_monitor.record_error(id_execucao, "ColetorHTTP", clean_url, err_msg)
+            return False, err_msg, {}
 
         except urllib.error.HTTPError as he:
             err_msg = f"HTTP Error {he.code}: {he.reason}"
             if cached_verified:
                 # Utiliza dados verificados informando a indisponibilidade momentânea do link direto
                 self._log_verified_page(id_execucao, cached_verified, f"HTTP {he.code} (Acessado via Repositório Verificado)")
-                return True, f"{err_msg} - Recuperado via repositório de busca verificada", cached_verified
+                return True, f"{err_msg} - Recuperado via repositório de busca verificada", _copia_verificada(cached_verified, err_msg)
 
             self.error_monitor.record_error(id_execucao, "ColetorHTTP", clean_url, err_msg, he)
             return False, err_msg, {}
@@ -140,7 +156,7 @@ class PageCollector:
             err_msg = f"Falha de conexão (DNS, rede ou timeout): {mask_secrets(str(e))}"
             if cached_verified:
                 self._log_verified_page(id_execucao, cached_verified, "Repositório Verificado (Ambiente Isolado)")
-                return True, f"Lido via repositório verificado ({err_msg})", cached_verified
+                return True, f"Lido via repositório verificado ({err_msg})", _copia_verificada(cached_verified, err_msg)
 
             self.error_monitor.record_error(id_execucao, "ColetorHTTP", clean_url, err_msg, e)
             return False, err_msg, {}

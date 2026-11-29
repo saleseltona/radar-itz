@@ -23,7 +23,7 @@ from src.database import RadarDatabase
 from src.error_monitor import ErrorMonitor
 from src.instagram_client import GRAPH_API_VERSION, InstagramGraphError, fetch_recent_media, username_from_url
 from src.live_news import LiveNewsFetcher
-from src.page_collector import PageCollector
+from src.page_collector import ORIGEM_COPIA_VERIFICADA, PageCollector
 from src.query_runner import (
     STATUS_ERRO,
     STATUS_LIMITE,
@@ -267,10 +267,21 @@ class SearchEngine:
                 fonte_nome=nome_fonte,
             )
 
-            if sucesso:
-                if dados.get("imagem_capa") and url_fonte.lower() in candidatos_por_url:
-                    if not candidatos_por_url[url_fonte.lower()].get("imagem_capa"):
-                        candidatos_por_url[url_fonte.lower()]["imagem_capa"] = dados["imagem_capa"]
+            copia = dados.get("origem") == ORIGEM_COPIA_VERIFICADA
+            if sucesso and dados.get("imagem_capa") and url_fonte.lower() in candidatos_por_url:
+                if not candidatos_por_url[url_fonte.lower()].get("imagem_capa"):
+                    candidatos_por_url[url_fonte.lower()]["imagem_capa"] = dados["imagem_capa"]
+            if sucesso and copia:
+                # O link direto falhou; só a cópia do repositório verificado foi lida.
+                self.source_manager.update_source_status(
+                    url=url_fonte,
+                    status="Link fora do ar (usando cópia verificada)",
+                    sucesso=False,
+                    erro=msg_status,
+                    proxima_acao="Conferir se o endereço da fonte mudou",
+                    metodo="Repositório verificado",
+                )
+            elif sucesso:
                 self.source_manager.update_source_status(
                     url=url_fonte,
                     status="Ativa e acessível",

@@ -23,23 +23,55 @@ class ExecutionLockError(RuntimeError):
     """Exceção levantada quando já existe uma execução em andamento."""
 
 
+def _pid_vivo(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # existe, só é de outro usuário
+    except OSError:
+        return False
+    return True
+
+
+def _criar_trava(path: Path) -> bool:
+    """Cria o arquivo de trava de forma atômica (O_EXCL): só um processo consegue."""
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+    return True
+
+
 @contextmanager
 def execution_lock(lock_path: Path | None = None) -> Iterator[None]:
-    """Garante que apenas uma instância do coletor execute por vez."""
+    """Garante que apenas uma instância do coletor execute por vez.
+
+    A trava é criada de forma atômica. Uma trava deixada por um processo que já
+    morreu (queda, reinício) é descartada uma vez; a de um processo vivo bloqueia.
+    """
     path = lock_path or LOCK_FILE_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    if path.exists():
-        # Verifica se o processo anterior está ativo ou se é lock órfão
+    if not _criar_trava(path):
         try:
-            pid_str = path.read_text(encoding="utf-8").strip()
-            msg = f"Arquivo de trava existente ({path}) criado pelo PID {pid_str}. Outra execução está em andamento."
-            raise ExecutionLockError(msg)
+            pid = int(path.read_text(encoding="utf-8").strip() or "0")
         except (ValueError, OSError):
-            path.unlink(missing_ok=True)
+            pid = 0
+        if _pid_vivo(pid):
+            raise ExecutionLockError(
+                f"Arquivo de trava existente ({path}) criado pelo PID {pid}. Outra execução está em andamento."
+            )
+        path.unlink(missing_ok=True)
+        if not _criar_trava(path):
+            raise ExecutionLockError(f"Outra execução pegou a trava ({path}) ao mesmo tempo.")
 
     try:
-        path.write_text(str(os.getpid()), encoding="utf-8")
         yield
     finally:
         path.unlink(missing_ok=True)
