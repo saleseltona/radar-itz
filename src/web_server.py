@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import base64
 import csv
+import gzip
 import hashlib
 import hmac
 import http.cookies
 import io
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -158,6 +160,72 @@ class CacheResumoTransparencia:
 CACHE_RESUMO = CacheResumoTransparencia()
 
 
+class DadosTransparencia:
+    """Linhas do PNCP e do Fiorilli usadas pela Transparência, guardadas no mesmo cache do resumo.
+
+    O caro é ler as tabelas (no Supabase, idas e vindas pela rede); calcular o cruzamento sobre
+    elas leva décimos de segundo. Guardar as linhas faz resumo, cruzamento, dispensas e exports
+    lerem o banco uma vez a cada `RADAR_RESUMO_CACHE_SEGUNDOS`, e as mesmas gravações que
+    descartam o resumo descartam estas linhas. Os construtores do cruzamento não alteram as
+    linhas recebidas (montam dicionários novos), então elas podem ser compartilhadas.
+    """
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+        # SQLite: o caminho do arquivo entra na chave (cada banco tem as suas linhas).
+        self.origem = (getattr(db, "backend_name", "sqlite"), str(getattr(db, "db_path", "") or ""))
+
+    def _obter(self, nome: str, calcular: Callable[[], Any], *args: Any) -> Any:
+        valor, _ = CACHE_RESUMO.obter(("dados",) + self.origem + (nome,) + args, calcular, _resumo_cache_ttl())
+        return valor
+
+    @staticmethod
+    def _exercicios(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [r for r in rows if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS]
+
+    def pncp_cruzamento(self) -> List[Dict[str, Any]]:
+        return self._obter(
+            "pncp_cruzamento",
+            lambda: self.db.get_effective_pncp_contratos(ano=None, anos=PNCP_ANOS_CRUZAMENTO),
+        )
+
+    def pncp_exercicio(self, ano: Optional[int]) -> List[Dict[str, Any]]:
+        return self._obter(
+            "pncp_exercicio",
+            lambda: self.db.get_effective_pncp_contratos(ano=ano, anos=FIORILLI_DEFAULT_YEARS),
+            ano,
+        )
+
+    def fornecedores(self, ano: Optional[int]) -> List[Dict[str, Any]]:
+        return self._obter(
+            "fornecedores", lambda: self._exercicios(self.db.get_fiorilli_despesas_fornecedores(ano=ano)), ano
+        )
+
+    def contratos(self, ano: Optional[int], somente_diretas: bool = False) -> List[Dict[str, Any]]:
+        if somente_diretas:
+            carregar = lambda: self._exercicios(self.db.get_fiorilli_contratos(ano=ano, somente_diretas=True))  # noqa: E731
+        else:
+            carregar = lambda: self._exercicios(self.db.get_fiorilli_contratos(ano=ano))  # noqa: E731
+        return self._obter("contratos", carregar, ano, bool(somente_diretas))
+
+    def receitas(self) -> List[Dict[str, Any]]:
+        return self._obter("receitas", lambda: self._exercicios(self.db.get_fiorilli_receitas(ano=None)))
+
+    def orgaos(self) -> List[Dict[str, Any]]:
+        return self._obter("orgaos", lambda: self._exercicios(self.db.get_fiorilli_despesas_orgaos(ano=None)))
+
+    def meta(self) -> Dict[str, Any]:
+        return self._obter("meta", self.db.get_fiorilli_meta)
+
+    def cobertura(self) -> Optional[Dict[str, Any]]:
+        return self._obter("cobertura", lambda: pncp_cobertura_registrada(self.db))
+
+
+# Rotas públicas pesadas (cruzamento, dispensas e exports): chamadas por minuto por IP. Folgado
+# para a rolagem do celular (cada página é uma chamada); o cache de linhas já tira o peso do banco.
+MAX_PESADAS_POR_IP = 60
+
+
 def invalidar_cache_transparencia(*_args: Any) -> None:
     CACHE_RESUMO.invalidar()
 
@@ -283,6 +351,7 @@ class LimiteChamadas:
 
 
 LIMITE_ABRIR = LimiteChamadas()
+LIMITE_PESADAS = LimiteChamadas(maximo=MAX_PESADAS_POR_IP)
 
 
 def resolve_static_file(rel_name: str) -> Optional[Path]:
@@ -880,6 +949,18 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             return False
         return self._is_direct_local_request()
 
+    def _dentro_do_limite_pesado(self) -> bool:
+        """Rotas que leem todas as tabelas da Transparência: no máximo MAX_PESADAS_POR_IP por minuto por IP."""
+        espera = LIMITE_PESADAS.tentar(self._client_ip())
+        if not espera:
+            return True
+        self.send_json_response(
+            {"erro": f"Muitas consultas seguidas. Tente de novo em {espera} segundos."},
+            status=429,
+            extra_headers={"Retry-After": str(espera)},
+        )
+        return False
+
     def _handle_auto_abrir(self) -> None:
         self._read_json_body()  # só esvazia a conexão: nenhum campo do corpo é usado
         espera = LIMITE_ABRIR.tentar(self._client_ip())
@@ -1197,6 +1278,8 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             ordem_val = query.get("ordem", ["recentes"])[0].strip() or "recentes"
             ign_mode = query.get("ignorados", ["hide"])[0].strip().lower()
 
+            if not self._dentro_do_limite_pesado():
+                return
             all_rows: List[Dict[str, Any]] = []
             pg = 1
             while True:
@@ -1297,16 +1380,15 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             except ValueError:
                 corte_val = 100000.0
 
+            if not math.isfinite(corte_val) or corte_val < 0:
+                corte_val = 100000.0
+            if not self._dentro_do_limite_pesado():
+                return
+            dados = DadosTransparencia(db)
             # Todos os anos: o filtro por exercício é feito no cruzamento, que precisa dos anteriores
-            pncp_rows = db.get_effective_pncp_contratos(ano=None, anos=PNCP_ANOS_CRUZAMENTO)
-            forn_rows = [
-                r
-                for r in db.get_fiorilli_despesas_fornecedores(ano=ano_val)
-                if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-            ]
-            con_rows = [
-                r for r in db.get_fiorilli_contratos(ano=ano_val) if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-            ]
+            pncp_rows = dados.pncp_cruzamento()
+            forn_rows = dados.fornecedores(ano_val)
+            con_rows = dados.contratos(ano_val)
             res = build_cruzamento_fornecedores(
                 pncp_rows=pncp_rows,
                 desp_forn_rows=forn_rows,
@@ -1318,7 +1400,7 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 pagina=pagina_val,
                 limite=limite_val,
                 corte_sem_pncp=corte_val,
-                pncp_cobertura=pncp_cobertura_registrada(db),
+                pncp_cobertura=dados.cobertura(),
             )
             self.send_json_response(res)
             return
@@ -1341,12 +1423,11 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             except ValueError:
                 limite_val = 50
 
-            pncp_rows = db.get_effective_pncp_contratos(ano=ano_val, anos=FIORILLI_DEFAULT_YEARS)
-            con_rows = [
-                r
-                for r in db.get_fiorilli_contratos(ano=ano_val, somente_diretas=True)
-                if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-            ]
+            if not self._dentro_do_limite_pesado():
+                return
+            dados = DadosTransparencia(db)
+            pncp_rows = dados.pncp_exercicio(ano_val)
+            con_rows = dados.contratos(ano_val, somente_diretas=True)
             res = build_auditoria_dispensas(
                 pncp_rows=pncp_rows,
                 fiorilli_contratos_rows=con_rows,
@@ -1359,7 +1440,7 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 pagina=pagina_val,
                 limite=limite_val,
                 incluir_remanescentes=inc_rem,
-                pncp_cobertura=pncp_cobertura_registrada(db),
+                pncp_cobertura=dados.cobertura(),
             )
             self.send_json_response(res)
             return
@@ -1369,8 +1450,10 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             ano_str = query.get("ano", [""])[0].strip()
             ano_val = int(ano_str) if ano_str in ("2025", "2026") else None
             q_val = query.get("q", [""])[0].strip() or None
-            pncp_rows = db.get_effective_pncp_contratos(ano=ano_val, anos=FIORILLI_DEFAULT_YEARS)
-            cobertura_csv = pncp_cobertura_registrada(db)
+            if not self._dentro_do_limite_pesado():
+                return
+            dados = DadosTransparencia(db)
+            cobertura_csv = dados.cobertura()
 
             buf = io.StringIO()
             writer = csv.writer(buf, delimiter=";")
@@ -1381,15 +1464,9 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                 cat_val = query.get("categoria", [""])[0].strip() or None
                 ent_val = query.get("entidade", [""])[0].strip() or None
                 inc_rem = query.get("remanescentes", ["0"])[0].strip().lower() in ("1", "true", "sim")
-                con_rows = [
-                    r
-                    for r in db.get_fiorilli_contratos(ano=ano_val, somente_diretas=True)
-                    if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-                ]
-                all_disp: List[Dict[str, Any]] = []
-                pg = 1
-                while True:
-                    page_res = build_auditoria_dispensas(
+                pncp_rows = dados.pncp_exercicio(ano_val)
+                con_rows = dados.contratos(ano_val, somente_diretas=True)
+                all_disp = build_auditoria_dispensas(
                         pncp_rows=pncp_rows,
                         fiorilli_contratos_rows=con_rows,
                         ano=ano_val,
@@ -1398,15 +1475,10 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
                         categoria=cat_val,
                         entidade=ent_val,
                         q=q_val,
-                        pagina=pg,
-                        limite=200,
                         incluir_remanescentes=inc_rem,
                         pncp_cobertura=cobertura_csv,
-                    )
-                    all_disp.extend(page_res["items"])
-                    if pg >= page_res["total_paginas"]:
-                        break
-                    pg += 1
+                        sem_paginacao=True,
+                    )["items"]
                 cols = [
                     "ano",
                     "entidade",
@@ -1437,34 +1509,17 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
             else:
                 alerta_val = query.get("alerta", ["TODOS"])[0].strip() or "TODOS"
                 ordem_val = query.get("ordem", ["pago_desc"])[0].strip() or "pago_desc"
-                pncp_rows = db.get_effective_pncp_contratos(ano=None, anos=PNCP_ANOS_CRUZAMENTO)
-                forn_rows = [
-                    r
-                    for r in db.get_fiorilli_despesas_fornecedores(ano=ano_val)
-                    if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-                ]
-                con_rows = [
-                    r for r in db.get_fiorilli_contratos(ano=ano_val) if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-                ]
-                all_cross: List[Dict[str, Any]] = []
-                pg = 1
-                while True:
-                    page_res = build_cruzamento_fornecedores(
-                        pncp_rows=pncp_rows,
-                        desp_forn_rows=forn_rows,
-                        fiorilli_contratos_rows=con_rows,
-                        ano=ano_val,
-                        alerta=alerta_val,
-                        q=q_val,
-                        ordem=ordem_val,
-                        pagina=pg,
-                        limite=200,
-                        pncp_cobertura=cobertura_csv,
-                    )
-                    all_cross.extend(page_res["items"])
-                    if pg >= page_res["total_paginas"]:
-                        break
-                    pg += 1
+                all_cross = build_cruzamento_fornecedores(
+                    pncp_rows=dados.pncp_cruzamento(),
+                    desp_forn_rows=dados.fornecedores(ano_val),
+                    fiorilli_contratos_rows=dados.contratos(ano_val),
+                    ano=ano_val,
+                    alerta=alerta_val,
+                    q=q_val,
+                    ordem=ordem_val,
+                    pncp_cobertura=cobertura_csv,
+                    sem_paginacao=True,
+                )["items"]
                 cols = [
                     "fornecedor_doc",
                     "tipo_pessoa",
@@ -2065,39 +2120,32 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
 
     def _montar_transparencia_resumo(self, db: Any, ano_val: Optional[int]) -> Dict[str, Any]:
         # Carrega 2025+2026 (e anos anteriores, para contratos ainda vigentes) lado a lado
-        pncp_rows = db.get_effective_pncp_contratos(ano=None, anos=PNCP_ANOS_CRUZAMENTO)
-        receitas_rows = [
-            r for r in db.get_fiorilli_receitas(ano=None) if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-        ]
-        orgaos_rows = [
-            r for r in db.get_fiorilli_despesas_orgaos(ano=None) if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-        ]
-        forn_rows = [
-            r
-            for r in db.get_fiorilli_despesas_fornecedores(ano=None)
-            if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-        ]
-        con_rows = [
-            r for r in db.get_fiorilli_contratos(ano=None) if int(r.get("ano") or 0) in FIORILLI_DEFAULT_YEARS
-        ]
-        meta = db.get_fiorilli_meta()
+        dados = DadosTransparencia(db)
         resumo = build_transparencia_resumo(
-            pncp_rows=pncp_rows,
-            receitas_rows=receitas_rows,
-            desp_orgaos_rows=orgaos_rows,
-            desp_forn_rows=forn_rows,
-            fiorilli_contratos_rows=con_rows,
+            pncp_rows=dados.pncp_cruzamento(),
+            receitas_rows=dados.receitas(),
+            desp_orgaos_rows=dados.orgaos(),
+            desp_forn_rows=dados.fornecedores(None),
+            fiorilli_contratos_rows=dados.contratos(None),
             ano=ano_val,
-            meta=meta,
-            pncp_cobertura=pncp_cobertura_registrada(db),
+            meta=dados.meta(),
+            pncp_cobertura=dados.cobertura(),
         )
         return resumo
 
     def send_json_response(self, data: Any, status: int = 200,
                            extra_headers: Optional[Dict[str, str]] = None) -> None:
-        json_bytes = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+        json_bytes = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        headers = getattr(self, "headers", None)
+        aceita_gzip = "gzip" in str((headers.get("Accept-Encoding") if headers is not None else "") or "").lower()
+        comprimido = aceita_gzip and len(json_bytes) > 1400
+        if comprimido:
+            json_bytes = gzip.compress(json_bytes, compresslevel=5)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Vary", "Accept-Encoding")
+        if comprimido:
+            self.send_header("Content-Encoding", "gzip")
         for nome, valor in (extra_headers or {}).items():
             self.send_header(nome, valor)
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
