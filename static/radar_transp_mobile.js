@@ -80,6 +80,14 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c];
     });
   }
+  function safeUrl(u, fallback) {
+    if (typeof window.safeUrl === 'function') { return window.safeUrl(u, fallback); }
+    var d = fallback === undefined ? '#' : fallback;
+    try {
+      var p = new URL(String(u == null ? '' : u).trim(), window.location.href);
+      return (p.protocol === 'http:' || p.protocol === 'https:') ? p.href : d;
+    } catch (e) { return d; }
+  }
   function brl(v) {
     if (typeof window.formatBRL === 'function') { return window.formatBRL(v); }
     return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -925,7 +933,7 @@
         html += '<div class="mt-banner">' + ic('help') + '<div>' + esc(d.aviso_nao_localizado) + '</div></div>';
       }
       acoes = r.pncp_match_url
-        ? '<a class="mt-btn primary block" href="' + esc(r.pncp_match_url) + '" target="_blank" rel="noopener">' + ic('open_in_new') + 'Abrir no PNCP</a>'
+        ? '<a class="mt-btn primary block" href="' + esc(safeUrl(r.pncp_match_url)) + '" target="_blank" rel="noopener noreferrer">' + ic('open_in_new') + 'Abrir no PNCP</a>'
         : '<button type="button" class="mt-btn primary block" data-act="pncp-busca" data-q="' + esc(r.fornecedor_doc || r.fornecedor_nome || '') + '">' + ic('search') + 'Buscar fornecedor no PNCP</button>';
     }
     abrirTelaCheia(titulo, html + acoes);

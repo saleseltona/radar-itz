@@ -66,6 +66,27 @@ from src.transparencia_cross import PNCP_ANOS_CRUZAMENTO  # noqa: E402
 
 STATIC_DIR = BASE_DIR / "static"
 
+# Política de conteúdo do painel. O HTML ainda tem scripts e onclick embutidos e usa o Tailwind
+# do CDN (sai no PR do CSS compilado), por isso 'unsafe-inline'. O que ela já garante: scripts só
+# deste site e do CDN do Tailwind, chamadas de rede só para este site (um script injetado não
+# consegue mandar o token para fora por fetch), nenhum site pode embutir o painel.
+PAINEL_CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' https: data: blob:",
+        "connect-src 'self'",
+        "manifest-src 'self'",
+        "worker-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+
 # Arquivos do app instalável servidos na raiz (o service worker só controla o escopo da sua pasta).
 PWA_ARQUIVOS = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -903,6 +924,11 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
         # O navegador não "adivinha" o tipo do arquivo (evita servir algo como script por engano).
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
+        # Nenhum outro site pode embutir o painel (evita clique enganado em "Arquivar tudo").
+        self.send_header("X-Frame-Options", "DENY")
+        if os.environ.get("RENDER"):
+            # No Render o acesso é sempre por HTTPS: o navegador passa a recusar HTTP puro.
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         super().end_headers()
 
     def _resolve_route(self) -> Tuple[str, Dict[str, List[str]]]:
@@ -978,6 +1004,7 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html", "/dashboard"):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", PAINEL_CSP)
             html_bytes = get_dashboard_html().encode("utf-8")
             self.send_header("Content-Length", str(len(html_bytes)))
             self.end_headers()
@@ -1022,6 +1049,7 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
 </html>"""
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Security-Policy", PAINEL_CSP)
                 b = html.encode("utf-8")
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()
@@ -2072,7 +2100,6 @@ class RadarAPIHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         for nome, valor in (extra_headers or {}).items():
             self.send_header(nome, valor)
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Pragma", "no-cache")
         self.send_header("Content-Length", str(len(json_bytes)))
