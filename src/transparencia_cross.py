@@ -1385,6 +1385,14 @@ def build_cruzamento_fornecedores(
         item["pncp_anteriores_qtd"] += 1
         item["pncp_anteriores_valor"] += float(c.get("valor_global") or 0.0)
 
+    # Credores sem CPF/CNPJ no Fiorilli: o vínculo nunca é feito só pelo nome, mas quando um único
+    # fornecedor com documento tem o mesmo nome, ele é indicado para conferência.
+    docs_por_nome: Dict[str, set] = {}
+    for key, entry in sup_map.items():
+        if entry["fornecedor_doc"]:
+            docs_por_nome.setdefault(_strip_accents_upper(entry["fornecedor_nome"]), set()).add(entry["fornecedor_doc"])
+    sem_documento = {"qtd": 0, "pago": 0.0, "pago_fora_folha": 0.0}
+
     all_rows: List[Dict[str, Any]] = []
     resumo_alertas: Dict[str, Dict[str, Any]] = {
         code: {"qtd": 0, "pago": 0.0, "pncp": 0.0} for code in ALERTA_LABELS
@@ -1438,6 +1446,26 @@ def build_cruzamento_fornecedores(
         else:
             row["alerta_conclusivo"] = True
             row["alerta_observacao"] = ""
+
+        row["sem_documento"] = not entry["fornecedor_doc"]
+        row["documento_mesmo_nome"] = ""
+        if row["sem_documento"]:
+            iguais = docs_por_nome.get(_strip_accents_upper(entry["fornecedor_nome"]), set())
+            if len(iguais) == 1:
+                row["documento_mesmo_nome"] = next(iter(iguais))
+            sem_documento["qtd"] += 1
+            sem_documento["pago"] += pag_v
+            if code != "FOLHA_OU_REPASSE_PUBLICO":
+                sem_documento["pago_fora_folha"] += pag_v
+            if code in _ALERTAS_AUSENCIA:
+                # Sem CPF/CNPJ não dá para afirmar que falta contrato: pode estar no PNCP com documento.
+                row["alerta_conclusivo"] = False
+                row["alerta_observacao"] = (
+                    f"O Fiorilli não informa CPF/CNPJ deste credor. Há fornecedor com o mesmo nome e documento "
+                    f"{row['documento_mesmo_nome']}: confira se é o mesmo."
+                    if row["documento_mesmo_nome"]
+                    else "O Fiorilli não informa CPF/CNPJ deste credor: confira pelo nome antes de apontar falta de contrato."
+                )
 
         # Classificação explícita do vínculo + campos comparados (nunca afirma vínculo só por nome/valor)
         has_doc = bool(entry["fornecedor_doc"])
@@ -1517,6 +1545,7 @@ def build_cruzamento_fornecedores(
         "limite": limite,
         "total_paginas": total_paginas,
         "resumo_alertas": resumo_alertas,
+        "sem_documento": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in sem_documento.items()},
         "corte_sem_pncp": corte_sem_pncp,
         "cobertura_pncp": cobertura,
     }

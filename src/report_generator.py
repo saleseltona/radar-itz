@@ -166,3 +166,33 @@ class ReportGenerator:
         md_file.write_text("\n".join(linhas), encoding="utf-8")
         logger.info("Relatório editorial gravado com sucesso em %s", md_file)
         return md_file
+
+
+def garantir_clipping(db: Any, output_dir: Path) -> Optional[Path]:
+    """Devolve output/clipping_do_dia.md; se não existe (servidor recém-implantado), monta a partir do banco.
+
+    A pasta output/ não vai para o repositório: no Render ela começa vazia a cada deploy e só
+    ganhava o clipping na próxima varredura.
+    """
+    arquivo = output_dir / "clipping_do_dia.md"
+    if arquivo.exists():
+        return arquivo
+    try:
+        pautas = db.get_all_pautas(order_by="score", incluir_arquivadas=False)
+        total_execucoes, ultima = db.resumo_execucoes()
+        return ReportGenerator(db, output_dir).generate_clipping(
+            id_execucao="BANCO",
+            metricas={
+                "janela_pesquisa": f"Pautas ativas no banco (última varredura: {ultima or 'nenhuma'})",
+                "pautas_encontradas": len(pautas),
+            },
+            pautas_selecionadas=pautas,
+            limitacoes_acesso=(
+                "Clipping montado a partir das pautas já salvas, sem nova varredura "
+                f"({total_execucoes} execuções registradas)."
+            ),
+        )
+    except Exception as exc:  # banco fora do ar: a rota responde 404 como antes
+        logger.warning("Não foi possível montar o clipping a partir do banco: %s", exc)
+        return None
+

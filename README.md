@@ -123,12 +123,18 @@ A interface visual do Radar de Pautas foi projetada através do **Google Stitch*
 
 ## 4. Como Colocar o Radar Online (Deploy em Nuvem)
 
-O sistema foi concebido sem dependências externas (utiliza unicamente a biblioteca padrão do Python 3 e Tailwind CSS via CDN), tornando o deploy extremamente leve e imediato.
+O sistema foi concebido sem dependências externas (utiliza unicamente a biblioteca padrão do Python 3; o CSS do Tailwind já vem compilado em `static/radar_tailwind.css`), tornando o deploy extremamente leve e imediato.
 
 ### Opção A: Render.com (1-clique com `render.yaml`)
 1. Crie uma conta gratuita em [render.com](https://render.com).
 2. Conecte este repositório Git.
-3. O arquivo `render.yaml` já está configurado na raiz: o Render detectará o serviço Web Python automaticamente e iniciará na porta `10000`.
+3. O arquivo `render.yaml` descreve o serviço que está no ar (`radar-itz-web`, Python, plano Free, `python app.py`, checagem em `/health`). Os segredos (`RADAR_ADMIN_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, token do Instagram) ficam só no painel do Render.
+
+**Manter acordado:** o plano Free dorme após ~15 min sem acesso. O workflow `.github/workflows/manter-acordado.yml` faz um ping em `/health` a cada 10 min. Duas coisas a vigiar:
+- O GitHub desliga workflows agendados depois de 60 dias sem nenhum commit no repositório. Se o radar voltar a dormir, abra *Actions → Manter o Radar acordado* e clique em *Enable workflow*.
+- Com o repositório privado, cada ping conta pelo menos 1 minuto da cota de Actions (2.000 min/mês no plano gratuito). A cada 10 min são cerca de 4.300 min/mês, mais que a cota. Um monitor externo gratuito (UptimeRobot ou cron-job.org chamando `https://radar-itz-web.onrender.com/health`) evita esse gasto.
+
+As pastas `output/` e o banco local `data/*.db` não vão para o repositório: no Render o clipping (`/clipping`) e o CSV (`/api/export/csv`) são montados a partir do banco quando ainda não existem.
 
 ### Opção B: Railway.app / Fly.io / Heroku
 O arquivo `Dockerfile` na raiz permite deploy em qualquer provedor de contêineres:
@@ -188,7 +194,7 @@ O sistema funciona de forma completa e autônoma sem dependências de chaves pag
 
 ## 5. Persistência na Nuvem com Supabase + Render (Carga Incremental)
 
-O disco do Render (plano free) é temporário: o SQLite volta ao estado do repositório a cada reinício ou novo deploy. Para guardar os dados de vez, ativar o backend nativo em **Supabase PostgreSQL**:
+O disco do Render (plano free) é temporário: o SQLite começa vazio a cada reinício ou novo deploy. Para guardar os dados de vez, ativar o backend nativo em **Supabase PostgreSQL**:
 
 1. **Crie as tabelas:** No SQL Editor do seu projeto Supabase, execute [`supabase/schema.sql`](supabase/schema.sql).
 2. **Configure as variáveis:** No `.env` local (e em *Environment* no serviço do Render), defina:
