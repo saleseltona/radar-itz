@@ -105,7 +105,7 @@ class TestRotasValidadas(unittest.TestCase):
     def _fonte(self, **campos):
         corpo = dict({"nome": "Portal X", "url": "https://g1.globo.com/ma/", "prioridade": "Alta"}, **campos)
         with mock.patch("src.url_segura._resolver", side_effect=resolver), \
-                mock.patch("src.web_server.SourceManager") as sm:
+                mock.patch("src.rotas.pautas.SourceManager") as sm:
             sm.validate_url.return_value = True
             sm.return_value.register_new_source.return_value = True
             status, _, body = self.call("POST", "/api/fontes", seg.JSON_HEADERS, corpo)
