@@ -99,3 +99,5 @@ A suíte cobre extração de entidades, exclusões editoriais, score total 92 (`
 ## Visual
 
 Sistema "redação" (`static/stitch_dashboard.html`): tokens de cor no `tailwind.config` (papel `#f5f3ee`, tinta `#17181b` em `primary-container`, acento `#c43d10` em `primary`), títulos em Newsreader (serifa) e interface em Geist, cantos menores e fio fino no lugar de sombra. Ajustes globais ficam no bloco `<style id="radar-design">`; Transparência no celular usa as variáveis `--mt-*` de `radar_transp_mobile.css`. Ao mudar CSS/JS em `static/`, suba o `?v=` e o nome do cache em `sw.js`.
+
+- Supabase: `CACHE_TABELAS` em `src/supabase_store.py` guarda por `RADAR_SUPABASE_CACHE_S` (padrão 60 s) as leituras inteiras de `TABELAS_COM_CACHE` (PNCP, pautas, arquivadas, fontes, pendências). Toda gravação pelo cliente (POST/PATCH/DELETE) descarta a tabela antes e depois; só o processo do Render grava. `/api/stats` usa `resumo_execucoes()` (count + última) em vez de baixar `execucoes`.
