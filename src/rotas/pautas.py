@@ -10,6 +10,8 @@ from typing import Any, Dict, List
 
 from src.url_segura import motivo_url_nao_publica
 from src.config import ANA_ESTACAO_IMPERATRIZ_CODIGO, FONTES_CSV_PATH, OUTPUT_DIR
+from src.feed_cascata import montar_feed
+from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
 
@@ -23,6 +25,7 @@ from src.rotas.comum import (
 ROTAS_GET = {
     "/api/pautas": "_get_pautas",
     "/api/pautas/arquivadas": "_get_pautas_arquivadas",
+    "/api/pautas/cascata": "_get_pautas_cascata",
     "/api/stats": "_get_stats",
     "/api/clipping": "_get_clipping",
     "/api/export/csv": "_get_export_csv",
@@ -68,11 +71,34 @@ class RotasPautas:
             pautas = filtradas
         if query.get("campos", [""])[0].strip().lower() == "painel":
             pautas = [{k: v for k, v in p.items() if k not in CAMPOS_FORA_DO_PAINEL} for p in pautas]
+            # Selo de escopo: pautas antigas, gravadas antes da cascata, são classificadas na hora.
+            for p in pautas:
+                if not p.get("nivel_geografico"):
+                    geo = campos_geo_da_pauta(p)
+                    p["nivel_geografico"] = geo["nivel_geografico"]
+                    p["municipio"] = geo.get("municipio", "")
+                p["escopo"] = rotulo_escopo(p["nivel_geografico"], p.get("municipio", ""))
         limite_str = query.get("limite", [""])[0].strip()
         if limite_str:
             self.send_json_response(paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str))
             return
         self.send_json_response(pautas)
+
+    def _get_pautas_cascata(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Feed em cascata geográfica: ids na ordem do feed, nível, motivo do fallback e contadores.
+
+        Lê também as arquivadas só para barrar duplicatas do mesmo fato; nenhuma volta ao feed.
+        `?minimo=N` (1 a 50) muda o mínimo só nesta consulta.
+        """
+        minimo = None
+        bruto = query.get("minimo", [""])[0].strip()
+        if bruto:
+            try:
+                minimo = max(1, min(50, int(bruto)))
+            except ValueError:
+                minimo = None
+        pautas = db.get_all_pautas(incluir_arquivadas=True)
+        self.send_json_response(montar_feed(pautas, minimo=minimo))
 
     def _get_pautas_arquivadas(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
         self.send_json_response(db.get_all_pautas_arquivadas())

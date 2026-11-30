@@ -13,6 +13,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Set
 
 from src.config import (
+    CONSULTAS_CASCATA,
     CONSULTAS_DERIVADAS,
     CONSULTAS_OBRIGATORIAS,
     VERIFIED_CORPUS_PATH,
@@ -22,6 +23,7 @@ from src.config import (
 from src.database import RadarDatabase
 from src.error_monitor import ErrorMonitor
 from src.instagram_client import GRAPH_API_VERSION, InstagramGraphError, fetch_recent_media, username_from_url
+from src.geo_classificador import manter_item_da_cascata
 from src.live_news import LiveNewsFetcher
 from src.page_collector import ORIGEM_COPIA_VERIFICADA, PageCollector
 from src.query_runner import (
@@ -34,6 +36,45 @@ from src.query_runner import (
 from src.source_manager import SourceManager
 
 logger = logging.getLogger("radar_imperatriz.search")
+
+
+def consultas_cascata_ligadas() -> List[str]:
+    """Consultas regionais/estaduais/nacionais (RADAR_CONSULTAS_CASCATA=0 desliga)."""
+    if os.environ.get("RADAR_CONSULTAS_CASCATA", "1").strip() == "0":
+        return []
+    return list(CONSULTAS_CASCATA)
+
+
+def parse_consulta_rss(xml: str, consulta: str) -> List[Dict[str, Any]]:
+    """Consultas de Imperatriz mantêm o filtro estrito; as da cascata passam pelo classificador
+    geográfico, que guarda N1 a N3 e N4 aprovado e descarta escopo incerto e N4 reprovado."""
+    em_cascata = consulta in set(CONSULTAS_CASCATA)
+    itens = LiveNewsFetcher.parse_rss_xml(
+        xml,
+        default_source_name="Imprensa Regional",
+        consulta_origem=f"Consulta: {consulta}",
+        require_imperatriz_filter=not em_cascata,
+    )
+    if not em_cascata:
+        return itens
+    mantidos: List[Dict[str, Any]] = []
+    for item in itens:
+        manter, geo, motivo = manter_item_da_cascata(item)
+        if not manter:
+            logger.info("Consulta regional: item fora da cascata (%s): %s", motivo, item.get("titulo", ""))
+            continue
+        if geo["nivel_geografico"] != "N1":
+            item["publico_afetado"] = f"Moradores de {geo['municipio'] or 'fora de Imperatriz'} e leitores de Imperatriz"
+            item["angulo_jornalistico"] = (
+                f"Fato de {geo['municipio'] or 'fora de Imperatriz'}: verificar o efeito em Imperatriz antes de publicar."
+            )
+            item["proxima_acao_recomendada"] = (
+                f"Acessar matéria original em {item.get('fonte_nome', 'fonte')} e checar se há ligação com Imperatriz."
+            )
+        if geo.get("por_que_importa_para_imperatriz"):
+            item["por_que_importa_para_imperatriz"] = geo["por_que_importa_para_imperatriz"]
+        mantidos.append(item)
+    return mantidos
 
 
 class SearchEngine:
@@ -146,12 +187,7 @@ class SearchEngine:
         if runner is None:
             runner = QueryRunner(
                 http_get=lambda url: live_fetcher._http_get_text(url, max_bytes=2_500_000),
-                parse_rss=lambda xml, consulta: LiveNewsFetcher.parse_rss_xml(
-                    xml,
-                    default_source_name="Imprensa Regional",
-                    consulta_origem=f"Consulta: {consulta}",
-                    require_imperatriz_filter=True,
-                ),
+                parse_rss=parse_consulta_rss,
             )
         resultado = runner.run(consultas)
 
@@ -193,7 +229,10 @@ class SearchEngine:
         cada uma como busca real no Google News RSS (ver `src/query_runner.py`), além do
         G1 MA RSS, do portal da Prefeitura e das fontes cadastradas.
         """
-        todas_consultas = list(CONSULTAS_OBRIGATORIAS) + list(CONSULTAS_DERIVADAS)
+        # As da cascata vêm logo depois das obrigatórias: alimentam o fallback dos níveis 2 a 4.
+        todas_consultas = (
+            list(CONSULTAS_OBRIGATORIAS) + consultas_cascata_ligadas() + list(CONSULTAS_DERIVADAS)
+        )
         if consultas_adicionais:
             for extra in consultas_adicionais:
                 termo = str(extra or "").strip()

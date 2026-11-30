@@ -1,0 +1,79 @@
+/*
+ * Feed em cascata geográfica (static/painel/painel_cascata.js).
+ * Chips de nível com contador, faixa de aviso do fallback e selo de escopo nos cartões.
+ * CSS próprio (sem classes Tailwind novas), nos tokens do visual "redação".
+ */
+.rc-geo { display: flex; flex-direction: column; gap: 8px; }
+
+.rc-chips {
+  display: flex; gap: 6px; overflow-x: auto; padding: 2px 0;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.rc-chips::-webkit-scrollbar { display: none; }
+.rc-chip {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 4px 11px; border-radius: 999px;
+  border: 1px solid var(--rd-line, #e2ddd2); background: #fff; color: #3d3f45;
+  font: 600 12px/1.2 "Geist", system-ui, sans-serif; white-space: nowrap; cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.rc-chip:hover { border-color: #cfc8b9; background: #fbfaf7; }
+.rc-chip[aria-pressed="true"] { background: var(--rd-ink, #17181b); border-color: var(--rd-ink, #17181b); color: #fff; }
+.rc-chip b {
+  min-width: 18px; padding: 1px 6px; border-radius: 999px; text-align: center;
+  background: #f0ede6; color: #3d3f45; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.rc-chip[aria-pressed="true"] b { background: rgba(255, 255, 255, .16); color: #fff; }
+.rc-chip[data-vazio="1"]:not([aria-pressed="true"]) { color: #8a8c92; }
+.rc-chip i { width: 7px; height: 7px; border-radius: 99px; background: currentColor; display: inline-block; }
+
+/* Cor de cada nível (ponto do chip e do selo) */
+.rc-n1 { --rc-cor: #c43d10; }
+.rc-n2a { --rc-cor: #0f766e; }
+.rc-n2b { --rc-cor: #3f8f86; }
+.rc-n3 { --rc-cor: #1d4f91; }
+.rc-n4 { --rc-cor: #6b4fa0; }
+.rc-ac { --rc-cor: #a16207; }
+.rc-chip i { background: var(--rc-cor, currentColor); }
+
+/* Faixa de aviso do fallback */
+.rc-aviso {
+  display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 12px;
+  background: #fdf3e7; border: 1px solid #f0d6b5; color: #5a3410;
+  font: 500 12.5px/1.45 "Geist", system-ui, sans-serif;
+}
+.rc-aviso[hidden] { display: none; }
+.rc-aviso .material-symbols-outlined { font-size: 18px; color: #b45309; margin-top: 1px; }
+.rc-aviso strong { font-weight: 700; }
+.rc-aviso button { margin-left: auto; flex: 0 0 auto; border: 0; background: none; color: #5a3410; text-decoration: underline; font: inherit; font-weight: 700; cursor: pointer; }
+
+/* Janela da cascata substitui os botões de período (que voltam ao escolher "Todas") */
+.rc-periodo-cascata #time-filter-bar { opacity: .45; }
+.rc-janela { font: 600 11.5px/1.3 "Geist", system-ui, sans-serif; color: #55575e; }
+
+/* Selo de escopo e linhas extras do cartão */
+.rc-selo {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rc-cor, #55575e) 35%, transparent);
+  background: color-mix(in srgb, var(--rc-cor, #55575e) 8%, #fff);
+  color: var(--rc-cor, #55575e);
+  font: 700 11px/1.3 "Geist", system-ui, sans-serif; letter-spacing: .01em; white-space: nowrap;
+  max-width: 340px; overflow: hidden; text-overflow: ellipsis;
+}
+.rc-selo::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: var(--rc-cor, #55575e); flex: 0 0 auto; }
+.rc-selo.rc-ac { border-style: dashed; }
+.rc-motivo {
+  margin-left: 8px; padding-left: 8px; border-left: 2px solid #f0d6b5;
+  font: 500 12px/1.4 "Geist", system-ui, sans-serif; color: #6b5a45;
+}
+.rc-motivo.rc-porque { border-left-color: #cdbfe6; color: #4b3d6b; }
+
+/* Celular */
+@media (max-width: 768px) {
+
+  .rc-chip { min-height: 34px; padding: 5px 12px; }
+  .rc-aviso { font-size: 12px; padding: 8px 10px; flex-wrap: wrap; }
+  .rc-aviso > span:nth-child(2) { flex: 1 1 calc(100% - 30px); }
+  .rc-aviso button { font-size: 12px; margin-left: 26px; }
+  .rc-selo { max-width: 100%; }
+}

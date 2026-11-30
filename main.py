@@ -30,6 +30,8 @@ from src.error_monitor import ErrorMonitor
 from src.evidence_store import persist_evidencias
 from src.evidence_verifier import EvidenceVerifier
 from src.exporter import CSVExporter
+from src.feed_cascata import atualizar_motivos_fallback, montar_feed
+from src.geo_classificador import CAMPO_POR_QUE_IMPORTA, classificar as classificar_geo
 from src.page_collector import PageCollector
 from src.report_generator import ReportGenerator
 from src.scheduler import RadarScheduler
@@ -101,6 +103,30 @@ def run_radar_cycle(
     except Exception as exc:
         registrar_falha_execucao(db, id_execucao, start_time, exc)
         raise
+
+
+def calcular_cascata(db: Any) -> Dict[str, Any]:
+    """Monta o feed em cascata e grava nível, município e motivo do fallback nas pautas.
+
+    Recebe também as arquivadas: elas não voltam ao feed, mas barram duplicatas do mesmo fato.
+    Uma falha aqui não derruba a coleta (o feed é recalculado pela API ao abrir o painel).
+    """
+    try:
+        pautas = db.get_all_pautas(incluir_arquivadas=True)
+        feed = montar_feed(pautas)
+        atualizar_motivos_fallback(db, pautas, feed)
+        logger.info(
+            "Feed em cascata: %d válidas (mínimo %d), nível usado %s em %s h%s.",
+            feed["pautas_validas"],
+            feed["minimo"],
+            feed["nivel_usado"] or "nenhum",
+            feed["janela_usada_horas"],
+            " (fallback)" if feed["fallback_ativo"] else "",
+        )
+        return feed
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Feed em cascata não calculado: %s", mask_secrets(str(exc)))
+        return {}
 
 
 def situacao_da_execucao(fontes_consultadas: int, fontes_com_falha: int) -> str:
@@ -253,6 +279,9 @@ def _executar_ciclo(
         # D. Cálculo da Pontuação Editorial (Seção 8)
         pontuacao, prioridade, justificativa, emergencia = EditorialClassifier.calculate_score(raw_item)
 
+        # D2. Classificação geográfica (feed em cascata). Não altera a pontuação acima.
+        geo = classificar_geo(raw_item)
+
         # E. Deduplicação e Memória Histórica (Seção 11)
         tipo_resultado, match_pauta, payload = deduplicator.process_discovery(
             raw_item, id_execucao, existing_pautas
@@ -343,7 +372,13 @@ def _executar_ciclo(
                     f"Nível de verificação: {nivel_verificacao}."
                 ),
                 "imagem_capa": raw_item.get("imagem_capa", ""),
+                "nivel_geografico": geo["nivel_geografico"],
+                "municipio": geo["municipio"],
+                "motivo_fallback": "",
+                CAMPO_POR_QUE_IMPORTA: geo.get(CAMPO_POR_QUE_IMPORTA, ""),
             }
+            if geo["nivel_geografico"] != "N1" and pauta_dict["bairros_locais_instituicoes"] == "Imperatriz (MA)":
+                pauta_dict["bairros_locais_instituicoes"] = geo["municipio"] or "Local a confirmar"
 
             db.insert_pauta(pauta_dict, id_execucao)
             persist_evidencias(db, id_pauta, evidencias_texto, url)
@@ -370,6 +405,9 @@ def _executar_ciclo(
         1 for f in todas_fontes_db if "bloqueio" in f.get("situacao_funcionamento", "").lower() or f.get("erro_identificado")
     )
 
+    # 5b. Feed em cascata geográfica: grava nível/motivo do fallback e resume a rodada.
+    cascata = calcular_cascata(db)
+
     # 6. Finaliza registro da execução (PARCIAL se mais da metade das fontes falhou)
     situacao = situacao_da_execucao(len(fontes_carregadas), fontes_com_falha_contador)
     todas_pautas_consolidadas = db.get_all_pautas()
@@ -388,7 +426,16 @@ def _executar_ciclo(
             "novas": len(pautas_novas_salvas),
             "atualizadas": pautas_atualizadas_contador,
             "descartadas": itens_descartados_contador,
+            "cascata": {
+                "nivel_usado": cascata.get("nivel_usado", ""),
+                "janela_usada_horas": cascata.get("janela_usada_horas", 0),
+                "pautas_validas": cascata.get("pautas_validas", 0),
+                "minimo": cascata.get("minimo", 0),
+                "fallback_ativo": cascata.get("fallback_ativo", False),
+                "contagem_por_nivel": cascata.get("contagem_por_nivel", {}),
+            },
         },
+        cascata=cascata,
     )
 
     # 7. Geração dos Arquivos de Saída Obrigatórios (Seção 12)

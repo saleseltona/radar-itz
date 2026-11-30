@@ -123,9 +123,13 @@ async function loadPautasAndStats() {
     if (showingArchivedPautas) {
       reqs.push(pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only&campos=painel`));
     }
+    // Feed em cascata geográfica (painel_cascata.js) carrega junto; falha nele não derruba o feed.
+    const cascataPronta = typeof carregarCascata === 'function' ? carregarCascata() : Promise.resolve();
     const [resPautas, resStats, resArq] = await Promise.all(reqs);
+    await cascataPronta;
     pautasData = await resPautas.json();
     archivedPautasData = resArq ? await resArq.json() : [];
+    if (typeof renderGeoBarra === 'function') renderGeoBarra();
     const stats = resStats.ok ? await resStats.json() : null;
     if (stats) updateHeroAndSidebarStats(stats);
 
@@ -133,7 +137,8 @@ async function loadPautasAndStats() {
     if (arqBanner) arqBanner.classList.toggle('hidden', !showingArchivedPautas);
 
     // Se filtro inicial 7 dias não tiver itens recentes, ajusta automaticamente para Arquivo (0) com aviso claro
-    if (!showingArchivedPautas && currentTimeDays > 0) {
+    const geoAtivo = typeof geoModoAtivo === 'function' && geoModoAtivo();
+    if (!showingArchivedPautas && currentTimeDays > 0 && !geoAtivo) {
       const hasRecent = pautasData.some(p => parsePautaDate(p).days <= currentTimeDays);
       const fallbackEl = document.getElementById('temporal-fallback-banner');
       if (!hasRecent && pautasData.length > 0) {
@@ -323,6 +328,12 @@ function syncTimeButtons() {
 
 function setTimeFilter(days) {
   currentTimeDays = Number(days);
+  // Escolher período sai da cascata (que tem janela própria) e volta ao feed completo.
+  if (typeof geoModoAtivo === 'function' && geoModoAtivo()) {
+    geoFiltro = 'todas';
+    try { localStorage.setItem('radar_geo_filtro', 'todas'); } catch (_) { /* sem storage */ }
+    renderGeoBarra();
+  }
   const fallbackEl = document.getElementById('temporal-fallback-banner');
   if (fallbackEl) fallbackEl.classList.add('hidden');
   syncTimeButtons();
@@ -366,6 +377,8 @@ function togglePautasArquivadasView() {
 
 function getTimeFilteredPautas() {
   const source = showingArchivedPautas ? archivedPautasData : pautasData;
+  const geo = typeof radarGeoFiltrar === 'function' ? radarGeoFiltrar(source) : null;
+  if (geo) return geo;
   if (showingArchivedPautas || currentTimeDays <= 0) return source;
   return source.filter(p => parsePautaDate(p).days <= currentTimeDays);
 }
@@ -424,6 +437,7 @@ function renderCards(list) {
   const container = document.getElementById('pautas-cards-container');
   if (!container) return;
 
+  if (!list.length && typeof radarGeoVazio === 'function' && radarGeoVazio(container)) return;
   if (!list.length) {
     container.innerHTML = showingArchivedPautas
       ? `
@@ -491,6 +505,7 @@ function renderCards(list) {
               ${escapeHtml(p.prioridade)} • ${score}
             </span>
             <span class="${dtInfo.badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">${escapeHtml(dtInfo.label)}</span>
+            ${typeof radarSeloEscopo === 'function' ? radarSeloEscopo(p) : ''}
             ${archivedBadge}
           </div>
           <span class="text-on-surface-variant font-label-sm text-label-sm font-semibold truncate max-w-[140px]">${escapeHtml(p.fonte_principal)}</span>
@@ -504,6 +519,7 @@ function renderCards(list) {
             <p class="font-body-sm text-body-sm text-on-surface-variant mt-1 line-clamp-2">
               ${escapeHtml(p.resumo_3_linhas)}
             </p>
+            ${typeof radarLinhasCascata === 'function' ? radarLinhasCascata(p) : ''}
           </div>
           ${thumbHtml}
         </div>

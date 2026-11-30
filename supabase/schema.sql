@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS public.execucoes (
     itens_descartados INTEGER DEFAULT 0,
     duracao_segundos DOUBLE PRECISION DEFAULT 0.0,
     situacao_execucao TEXT NOT NULL DEFAULT 'EM_ANDAMENTO',
-    resumo_json TEXT DEFAULT '{}'
+    resumo_json TEXT DEFAULT '{}',
+    nivel_geografico_usado TEXT DEFAULT '',
+    janela_horas_usada INTEGER DEFAULT 0,
+    pautas_validas_feed INTEGER DEFAULT 0
 );
 
 -- 3. Páginas coletadas nas varreduras
@@ -93,12 +96,25 @@ CREATE TABLE IF NOT EXISTS public.pautas (
     detalhes_denuncia_json TEXT DEFAULT '{}',
     motivo_selecao TEXT DEFAULT '',
     imagem_capa TEXT DEFAULT '',
+    nivel_geografico TEXT DEFAULT '',
+    municipio TEXT DEFAULT '',
+    motivo_fallback TEXT DEFAULT '',
+    por_que_importa_para_imperatriz TEXT DEFAULT '',
     id_execucao_origem TEXT NOT NULL,
     id_execucao_ultima_atualizacao TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_pautas_data_pub ON public.pautas (data_publicacao DESC);
 CREATE INDEX IF NOT EXISTS idx_pautas_score ON public.pautas (pontuacao_editorial DESC);
+-- Bancos criados antes do feed em cascata: ver supabase/migrations/20261130_feed_cascata_geografica.sql
+ALTER TABLE public.pautas ADD COLUMN IF NOT EXISTS nivel_geografico TEXT DEFAULT '';
+ALTER TABLE public.pautas ADD COLUMN IF NOT EXISTS municipio TEXT DEFAULT '';
+ALTER TABLE public.pautas ADD COLUMN IF NOT EXISTS motivo_fallback TEXT DEFAULT '';
+ALTER TABLE public.pautas ADD COLUMN IF NOT EXISTS por_que_importa_para_imperatriz TEXT DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_pautas_nivel_geografico ON public.pautas (nivel_geografico);
+ALTER TABLE public.execucoes ADD COLUMN IF NOT EXISTS nivel_geografico_usado TEXT DEFAULT '';
+ALTER TABLE public.execucoes ADD COLUMN IF NOT EXISTS janela_horas_usada INTEGER DEFAULT 0;
+ALTER TABLE public.execucoes ADD COLUMN IF NOT EXISTS pautas_validas_feed INTEGER DEFAULT 0;
 
 -- 4b. Pautas arquivadas/ocultadas da capa e do feed principal
 CREATE TABLE IF NOT EXISTS public.pautas_arquivadas (

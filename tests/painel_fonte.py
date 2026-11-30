@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
-SCRIPTS_PAINEL = ("painel_nucleo.js", "painel_pncp.js", "painel_acoes.js", "painel_estatisticas.js")
+SCRIPTS_PAINEL = ("painel_nucleo.js", "painel_cascata.js", "painel_pncp.js", "painel_acoes.js", "painel_estatisticas.js")
 
 
 def painel_completo() -> str:

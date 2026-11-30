@@ -16,7 +16,13 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.config import get_supabase_config, mask_secrets
-from src.database import IDADE_MINIMA_RECUPERACAO_S, _ids_lote, build_pncp_resumo_from_rows
+from src.database import (
+    COLUNAS_GEO_PAUTAS,
+    IDADE_MINIMA_RECUPERACAO_S,
+    _ids_lote,
+    build_pncp_resumo_from_rows,
+    campos_cascata_execucao,
+)
 from src.pncp_analytics import (
     build_pncp_estatisticas,
     classify_pncp_contrato,
@@ -392,7 +398,7 @@ class SupabaseDatabase:
                     "id_execucao": id_execucao,
                     "data_horario": now_iso,
                     "modo": modo,
-                    "situacao_execucao": "EM_ANDAMENTO",
+                "situacao_execucao": "EM_ANDAMENTO",
                 }
             ],
             on_conflict="id_execucao",
@@ -411,23 +417,23 @@ class SupabaseDatabase:
         duracao_segundos: float,
         situacao_execucao: str = "CONCLUIDA",
         resumo: Optional[Dict[str, Any]] = None,
+        cascata: Optional[Dict[str, Any]] = None,
     ) -> None:
-        self.client.patch(
-            "execucoes",
-            {"id_execucao": f"eq.{id_execucao}"},
-            {
-                "fontes_consultadas": int(fontes_consultadas),
-                "fontes_com_falha": int(fontes_com_falha),
-                "paginas_lidas": int(paginas_lidas),
-                "pautas_novas": int(pautas_novas),
-                "pautas_atualizadas": int(pautas_atualizadas),
-                "duplicidades_eliminadas": int(duplicidades_eliminadas),
-                "itens_descartados": int(itens_descartados),
-                "duracao_segundos": round(float(duracao_segundos), 2),
-                "situacao_execucao": situacao_execucao,
-                "resumo_json": json.dumps(resumo or {}, ensure_ascii=False),
-            },
-        )
+        campos: Dict[str, Any] = {
+            "fontes_consultadas": int(fontes_consultadas),
+            "fontes_com_falha": int(fontes_com_falha),
+            "paginas_lidas": int(paginas_lidas),
+            "pautas_novas": int(pautas_novas),
+            "pautas_atualizadas": int(pautas_atualizadas),
+            "duplicidades_eliminadas": int(duplicidades_eliminadas),
+            "itens_descartados": int(itens_descartados),
+            "duracao_segundos": round(float(duracao_segundos), 2),
+            "situacao_execucao": situacao_execucao,
+            "resumo_json": json.dumps(resumo or {}, ensure_ascii=False),
+        }
+        if cascata is not None:
+            campos.update(campos_cascata_execucao(cascata))
+        self.client.patch("execucoes", {"id_execucao": f"eq.{id_execucao}"}, campos)
 
     def resumo_execucoes(self) -> Tuple[int, str]:
         """Total de execuções e horário da última, sem baixar a tabela inteira."""
@@ -746,6 +752,10 @@ class SupabaseDatabase:
             ),
             "motivo_selecao": pauta.get("motivo_selecao", ""),
             "imagem_capa": pauta.get("imagem_capa", ""),
+            "nivel_geografico": pauta.get("nivel_geografico", ""),
+            "municipio": pauta.get("municipio", ""),
+            "motivo_fallback": pauta.get("motivo_fallback", ""),
+            "por_que_importa_para_imperatriz": pauta.get("por_que_importa_para_imperatriz", ""),
             "id_execucao_origem": id_execucao,
             "id_execucao_ultima_atualizacao": id_execucao,
         }
@@ -755,6 +765,12 @@ class SupabaseDatabase:
             on_conflict="url_original",
             ignore_duplicates=True,
         )
+
+    def atualizar_campos_geo(self, id_pauta: str, campos: Dict[str, Any]) -> None:
+        validos = {k: str(v or "") for k, v in (campos or {}).items() if k in COLUNAS_GEO_PAUTAS}
+        if not validos or not id_pauta:
+            return
+        self.client.patch("pautas", {"id_pauta": f"eq.{id_pauta}"}, validos)
 
     def update_pauta_imagem_capa(self, id_pauta: str, imagem_capa: str) -> None:
         if not imagem_capa:

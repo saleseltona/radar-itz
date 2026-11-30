@@ -24,6 +24,32 @@ from src.pncp_analytics import (
 # Uma coleta leva minutos; 6 h cobrem também o fuso diferente entre o PC (UTC-3) e o Render (UTC).
 IDADE_MINIMA_RECUPERACAO_S = 6 * 3600
 
+# Colunas do feed em cascata geográfica (src/feed_cascata.py)
+COLUNAS_GEO_PAUTAS = ("nivel_geografico", "municipio", "motivo_fallback", "por_que_importa_para_imperatriz")
+COLUNAS_CASCATA_EXECUCOES = {
+    "nivel_geografico_usado": "TEXT DEFAULT ''",
+    "janela_horas_usada": "INTEGER DEFAULT 0",
+    "pautas_validas_feed": "INTEGER DEFAULT 0",
+}
+
+
+def campos_cascata_execucao(cascata: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Resumo do feed em cascata gravado em execucoes (vai para historico_execucoes.csv)."""
+    c = cascata or {}
+    try:
+        janela = int(c.get("janela_usada_horas") or 0)
+    except (TypeError, ValueError):
+        janela = 0
+    try:
+        validas = int(c.get("pautas_validas") or 0)
+    except (TypeError, ValueError):
+        validas = 0
+    return {
+        "nivel_geografico_usado": str(c.get("nivel_usado") or ""),
+        "janela_horas_usada": janela,
+        "pautas_validas_feed": validas,
+    }
+
 
 class RadarDatabase:
     """Gerencia a persistência relacional em SQLite do Radar de Pautas de Imperatriz."""
@@ -90,7 +116,10 @@ class RadarDatabase:
                     itens_descartados INTEGER DEFAULT 0,
                     duracao_segundos REAL DEFAULT 0.0,
                     situacao_execucao TEXT NOT NULL DEFAULT 'EM_ANDAMENTO',
-                    resumo_json TEXT DEFAULT '{}'
+                    resumo_json TEXT DEFAULT '{}',
+                    nivel_geografico_usado TEXT DEFAULT '',
+                    janela_horas_usada INTEGER DEFAULT 0,
+                    pautas_validas_feed INTEGER DEFAULT 0
                 );
 
                 CREATE TABLE IF NOT EXISTS paginas_coletadas (
@@ -143,6 +172,10 @@ class RadarDatabase:
                     detalhes_denuncia_json TEXT DEFAULT '{}',
                     motivo_selecao TEXT DEFAULT '',
                     imagem_capa TEXT DEFAULT '',
+                    nivel_geografico TEXT DEFAULT '',
+                    municipio TEXT DEFAULT '',
+                    motivo_fallback TEXT DEFAULT '',
+                    por_que_importa_para_imperatriz TEXT DEFAULT '',
                     id_execucao_origem TEXT NOT NULL,
                     id_execucao_ultima_atualizacao TEXT NOT NULL
                 );
@@ -342,6 +375,14 @@ class RadarDatabase:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(pautas)").fetchall()}
             if "imagem_capa" not in cols:
                 conn.execute("ALTER TABLE pautas ADD COLUMN imagem_capa TEXT DEFAULT ''")
+            # Feed em cascata geográfica (src/feed_cascata.py)
+            for col in COLUNAS_GEO_PAUTAS:
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE pautas ADD COLUMN {col} TEXT DEFAULT ''")
+            cols_exec = {r[1] for r in conn.execute("PRAGMA table_info(execucoes)").fetchall()}
+            for col, tipo in COLUNAS_CASCATA_EXECUCOES.items():
+                if col not in cols_exec:
+                    conn.execute(f"ALTER TABLE execucoes ADD COLUMN {col} {tipo}")
 
     def recover_interrupted_executions(self, idade_minima_s: float = IDADE_MINIMA_RECUPERACAO_S) -> int:
         """Marca como INTERROMPIDA_RECUPERADA as execuções presas em EM_ANDAMENTO há mais de `idade_minima_s`.
@@ -385,7 +426,9 @@ class RadarDatabase:
         duracao_segundos: float,
         situacao_execucao: str = "CONCLUIDA",
         resumo: Optional[Dict[str, Any]] = None,
+        cascata: Optional[Dict[str, Any]] = None,
     ) -> None:
+        geo = campos_cascata_execucao(cascata)
         with self.connect() as conn:
             conn.execute(
                 """
@@ -399,7 +442,10 @@ class RadarDatabase:
                     itens_descartados = ?,
                     duracao_segundos = ?,
                     situacao_execucao = ?,
-                    resumo_json = ?
+                    resumo_json = ?,
+                    nivel_geografico_usado = ?,
+                    janela_horas_usada = ?,
+                    pautas_validas_feed = ?
                 WHERE id_execucao = ?
                 """,
                 (
@@ -413,6 +459,9 @@ class RadarDatabase:
                     round(duracao_segundos, 2),
                     situacao_execucao,
                     json.dumps(resumo or {}, ensure_ascii=False),
+                    geo["nivel_geografico_usado"],
+                    geo["janela_horas_usada"],
+                    geo["pautas_validas_feed"],
                     id_execucao,
                 ),
             )
@@ -723,10 +772,11 @@ class RadarDatabase:
                     formato_sugerido, nivel_verificacao, informacoes_pendentes,
                     proxima_acao_recomendada, situacao_editorial, id_pauta_relacionada,
                     identificadores_documentos, detalhes_denuncia_json, motivo_selecao,
-                    imagem_capa, id_execucao_origem, id_execucao_ultima_atualizacao
+                    imagem_capa, nivel_geografico, municipio, motivo_fallback,
+                    por_que_importa_para_imperatriz, id_execucao_origem, id_execucao_ultima_atualizacao
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 """,
                 (
@@ -764,10 +814,23 @@ class RadarDatabase:
                     json.dumps(pauta.get("detalhes_denuncia", {}), ensure_ascii=False),
                     pauta.get("motivo_selecao", ""),
                     pauta.get("imagem_capa", ""),
+                    pauta.get("nivel_geografico", ""),
+                    pauta.get("municipio", ""),
+                    pauta.get("motivo_fallback", ""),
+                    pauta.get("por_que_importa_para_imperatriz", ""),
                     id_execucao,
                     id_execucao,
                 ),
             )
+
+    def atualizar_campos_geo(self, id_pauta: str, campos: Dict[str, Any]) -> None:
+        """Grava nível geográfico, município e motivo do fallback (só as colunas da cascata)."""
+        validos = {k: str(v or "") for k, v in (campos or {}).items() if k in COLUNAS_GEO_PAUTAS}
+        if not validos or not id_pauta:
+            return
+        sets = ", ".join(f"{k} = ?" for k in validos)
+        with self.connect() as conn:
+            conn.execute(f"UPDATE pautas SET {sets} WHERE id_pauta = ?", (*validos.values(), id_pauta))
 
     def update_pauta_imagem_capa(self, id_pauta: str, imagem_capa: str) -> None:
         """Preenche imagem_capa de uma pauta existente quando ainda vazia."""

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from unittest import mock
 
-from src.config import CONSULTAS_DERIVADAS, CONSULTAS_OBRIGATORIAS
+from src.config import CONSULTAS_CASCATA, CONSULTAS_DERIVADAS, CONSULTAS_OBRIGATORIAS
 from src.exporter import CSVExporter
 from src.live_news import LiveNewsFetcher
 from src.query_runner import (
@@ -201,7 +201,8 @@ class TestSearchEngineConsultas(unittest.TestCase):
             res = engine.execute_queries("EXEC-T", consultas_adicionais=["enchente", "Imperatriz hoje"])
 
         gn = [u for u in urls if "news.google.com" in u]
-        previstas = 32 + len(CONSULTAS_DERIVADAS) + 1  # "Imperatriz hoje" repetida é ignorada
+        # + consultas da cascata geográfica; "Imperatriz hoje" repetida é ignorada
+        previstas = 32 + len(CONSULTAS_CASCATA) + len(CONSULTAS_DERIVADAS) + 1
         self.assertEqual(len(gn), previstas)
         self.assertIn("enchente Imperatriz", [consulta_da_url(u) for u in gn])
         self.assertEqual(res["total_consultas_previstas"], previstas)
@@ -210,7 +211,8 @@ class TestSearchEngineConsultas(unittest.TestCase):
         origens = {i["consulta_origem"] for i in res["itens_coletados"]}
         self.assertIn("Consulta: Imperatriz denúncia", origens)
         # As 5 consultas fixas antigas não rodam mais em paralelo às 32
-        self.assertFalse(any("Rio+Tocantins" in u or "Rio%20Tocantins" in u for u in gn))
+        fora_cascata = [u for u in gn if consulta_da_url(u) not in CONSULTAS_CASCATA]
+        self.assertFalse(any("Rio+Tocantins" in u or "Rio%20Tocantins" in u for u in fora_cascata))
         # Falha real fica em erros_coleta
         falhas = [e for e in monitor.erros if e["componente"] == "BuscaGoogleNewsRSS"]
         self.assertEqual(len(falhas), 1)
