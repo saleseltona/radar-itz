@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 IS_RENDER = bool(os.environ.get("RENDER"))
@@ -138,6 +138,10 @@ COLUNAS_PAUTAS_CSV: List[str] = [
     "proxima_acao_recomendada",
     "situacao_editorial",
     "id_pauta_relacionada",
+    "nivel_geografico",
+    "municipio",
+    "motivo_fallback",
+    "por_que_importa_para_imperatriz",
 ]
 
 COLUNAS_HISTORICO_EXECUCOES: List[str] = [
@@ -152,6 +156,10 @@ COLUNAS_HISTORICO_EXECUCOES: List[str] = [
     "itens_descartados",
     "duracao_segundos",
     "situacao_execucao",
+    # Feed em cascata geográfica: nível mais distante usado, janela e pautas válidas no feed
+    "nivel_geografico_usado",
+    "janela_horas_usada",
+    "pautas_validas_feed",
 ]
 
 COLUNAS_FONTES_STATUS: List[str] = [
@@ -287,3 +295,239 @@ def get_configured_integrations() -> Dict[str, bool]:
         "ana_telemetria": bool(os.environ.get("ANA_TELEMETRIA_TOKEN")),
         "supabase": is_supabase_configured(),
     }
+
+
+# =============================================================================
+# Feed em cascata geográfica (src/geo_classificador.py e src/feed_cascata.py)
+# =============================================================================
+# A pontuação editorial de 0 a 100 (PESOS_PONTUACAO) não muda. O fator de proximidade e o
+# bônus de ligação local só servem para ORDENAR as pautas dentro do feed em cascata.
+
+def _env_int(nome: str, padrao: int) -> int:
+    try:
+        return int(os.environ.get(nome, "").strip() or padrao)
+    except ValueError:
+        return padrao
+
+
+MUNICIPIOS_NIVEIS_CSV_PATH = BUNDLED_DATA_DIR / "municipios_niveis.csv"
+
+# Ordem da cascata: do mais próximo ao mais distante.
+NIVEIS_GEOGRAFICOS: Tuple[str, ...] = ("N1", "N2a", "N2b", "N3", "N4")
+NIVEL_A_CONFIRMAR = "A_CONFIRMAR"
+
+ROTULOS_NIVEL: Dict[str, str] = {
+    "N1": "Imperatriz",
+    "N2a": "Núcleo da Região Tocantina",
+    "N2b": "Região metropolitana",
+    "N3": "Maranhão",
+    "N4": "Nacional",
+    NIVEL_A_CONFIRMAR: "Escopo a confirmar",
+}
+
+# Mínimo de pautas válidas que o feed tenta mostrar por janela de tempo.
+FEED_MINIMO_PAUTAS = max(1, _env_int("RADAR_FEED_MINIMO_PAUTAS", 5))
+# Nota editorial (0-100) a partir da qual a pauta conta como válida.
+FEED_NOTA_MINIMA = _env_int("RADAR_FEED_NOTA_MINIMA", 55)
+# Janelas, em horas: primeiro 24 h; só depois de ampliar para 72 h a cascata desce de nível.
+FEED_JANELAS_HORAS: Tuple[int, ...] = (24, 72)
+
+# Peso de cada nível na ordenação (nota × fator + bônus, limitado a 100).
+FATOR_PROXIMIDADE: Dict[str, float] = {
+    "N1": 1.00,
+    "N2a": 0.90,
+    "N2b": 0.80,
+    "N3": 0.65,
+    "N4": 0.50,
+    NIVEL_A_CONFIRMAR: 0.60,
+}
+
+# Pontos somados na ordenação quando uma pauta de fora de Imperatriz tem ligação concreta com a cidade.
+BONUS_LIGACAO_LOCAL = _env_int("RADAR_BONUS_LIGACAO_LOCAL", 8)
+TERMOS_LIGACAO_LOCAL: Tuple[str, ...] = (
+    "imperatriz",
+    "regiao tocantina",
+    "sudoeste maranhense",
+    "br-010",
+    "br 010",
+    "belem-brasilia",
+    "rio tocantins",
+    "ferrovia norte-sul",
+    "ferrovia norte sul",
+    "estrada de ferro carajas",
+    "uemasul",
+    "ufma imperatriz",
+    "ifma imperatriz",
+    "hospital regional de imperatriz",
+    "socorrao",
+    "aeroporto de imperatriz",
+    "usina de estreito",
+    "uhe estreito",
+)
+
+# Expressões que contêm o nome de um município mas não falam dele (removidas antes de classificar).
+TERMOS_FALSO_POSITIVO_GEO: Tuple[str, ...] = (
+    "imperatriz leopoldinense",
+    "imperatriz leopoldina",
+    "jornal imperatriz",
+    "imperatriz online",
+    "imperatriz noticias",
+    "portal imperatriz",
+    "rua imperatriz",
+    "avenida imperatriz",
+    "duque de caxias",
+    "caxias do sul",
+)
+
+# Camada 2: palavras-chave por nível quando o texto não cita município da lista.
+PALAVRAS_CHAVE_NIVEL: Dict[str, Tuple[str, ...]] = {
+    "N1": (
+        "prefeitura de imperatriz",
+        "camara municipal de imperatriz",
+        "socorrao",
+        "riacho bacuri",
+        "riacho capivara",
+        "beira-rio",
+        "nova imperatriz",
+        "parque alvorada",
+        "parque anhanguera",
+        "vila lobao",
+        "itamar guara",
+        "salimp",
+        "expoimp",
+        "uemasul",
+        "bacuri",
+        "vilinha",
+        "calcadao",
+    ),
+    "N2a": ("regiao tocantina", "sudoeste maranhense", "regiao metropolitana do sudoeste"),
+    "N3": (
+        "maranhao",
+        "maranhense",
+        "governo do estado",
+        "governo do maranhao",
+        "assembleia legislativa",
+        "alema",
+        "tjma",
+        "mpma",
+        "tce-ma",
+        "tce ma",
+        "detran-ma",
+        "caema",
+        "equatorial maranhao",
+        "seduc-ma",
+        "sedes-ma",
+        "pmma",
+        "ssp-ma",
+    ),
+    "N4": (
+        "governo federal",
+        "governo lula",
+        "planalto",
+        "congresso nacional",
+        "camara dos deputados",
+        "senado federal",
+        "stf",
+        "supremo tribunal federal",
+        "stj",
+        "ministerio da",
+        "ministerio do",
+        "anvisa",
+        "inss",
+        "caixa economica federal",
+        "banco central",
+        "diario oficial da uniao",
+        "todo o pais",
+        "em todo o brasil",
+        "nacional",
+    ),
+}
+
+# Camada 3: domínio ou nome da fonte → nível. "confiavel" = a fonte só publica sobre esse lugar.
+FONTES_NIVEL: Tuple[Dict[str, Any], ...] = (
+    {"dominio": "imperatriz.ma.gov.br", "nivel": "N1", "municipio": "Imperatriz", "confiavel": True},
+    {"dominio": "camaraimperatriz.ma.gov.br", "nivel": "N1", "municipio": "Imperatriz", "confiavel": True},
+    {"nome": "prefeitura de imperatriz", "nivel": "N1", "municipio": "Imperatriz", "confiavel": True},
+    {"nome": "camara municipal de imperatriz", "nivel": "N1", "municipio": "Imperatriz", "confiavel": True},
+    {"dominio": "ma.gov.br", "nivel": "N3", "municipio": "Maranhão", "confiavel": True},
+    {"dominio": "gov.br", "nivel": "N4", "municipio": "Brasil", "confiavel": False},
+    # Veículos de Imperatriz também cobrem estado e país: indicam N1, mas sem certeza.
+    {"nome": "imirante", "nivel": "N1", "municipio": "Imperatriz", "confiavel": False},
+    {"nome": "o progresso", "nivel": "N1", "municipio": "Imperatriz", "confiavel": False},
+    {"nome": "imperatriz", "nivel": "N1", "municipio": "Imperatriz", "confiavel": False},
+)
+
+# N4 (nacional): só entra com pelo menos este número de critérios objetivos
+# e com o campo "por_que_importa_para_imperatriz" preenchido.
+N4_MINIMO_CRITERIOS = 2
+N4_NOTA_MINIMA = _env_int("RADAR_N4_NOTA_MINIMA", 80)
+# Cada critério: termos (texto normalizado, sem acento) e, quando ele mesmo explica a ligação
+# com Imperatriz, a frase usada em "por_que_importa_para_imperatriz".
+CRITERIOS_N4: Dict[str, Dict[str, Any]] = {
+    "cita_imperatriz_ou_regiao": {
+        "rotulo": "Cita Imperatriz ou a Região Tocantina",
+        "termos": ("imperatriz", "regiao tocantina", "sudoeste maranhense"),
+        "explica": "O texto cita Imperatriz ou a Região Tocantina diretamente.",
+    },
+    "infraestrutura_regional": {
+        "rotulo": "Afeta infraestrutura que passa pela região",
+        "termos": (
+            "br-010", "br 010", "belem-brasilia", "br-226", "br-222", "ferrovia norte-sul",
+            "ferrovia norte sul", "estrada de ferro carajas", "rio tocantins", "hidrovia do tocantins",
+            "usina de estreito", "uhe estreito",
+        ),
+        "explica": "Afeta rodovia, ferrovia, rio ou usina que passa pela região de Imperatriz.",
+    },
+    "recursos_para_municipios": {
+        "rotulo": "Mexe em repasses ou programas executados pelas prefeituras",
+        "termos": (
+            "fpm", "fundo de participacao dos municipios", "fundeb", "repasse aos municipios",
+            "repasses aos municipios", "piso salarial", "piso da enfermagem", "piso do magisterio",
+            "atencao basica", "farmacia popular", "bolsa familia", "merenda escolar", "pnae",
+            "transporte escolar", "todos os municipios",
+        ),
+        "explica": "Mexe em verba ou programa federal executado pela Prefeitura de Imperatriz.",
+    },
+    "norma_federal_em_vigor": {
+        "rotulo": "Norma federal publicada ou sancionada",
+        "termos": (
+            "sanciona", "sancionada", "sancionado", "sancionou", "medida provisoria", "decreto", "portaria", "diario oficial da uniao",
+            "entra em vigor", "passa a valer", "resolucao do conselho",
+        ),
+        "explica": "",
+    },
+    "alerta_nacional": {
+        "rotulo": "Alerta nacional de saúde, segurança ou consumo",
+        "termos": (
+            "alerta", "recall", "surto", "epidemia", "emergencia em saude publica", "anvisa suspende",
+            "anvisa proibe", "defesa civil nacional", "golpe", "vazamento de dados",
+        ),
+        "explica": "",
+    },
+    "fonte_oficial_federal": {
+        "rotulo": "Fonte oficial federal",
+        "termos": (),
+        "explica": "",
+    },
+    "servico_com_prazo": {
+        "rotulo": "Serviço ou prazo que vale para o cidadão",
+        "termos": (
+            "prazo", "inscricoes", "inscricao", "enem", "imposto de renda", "cnh", "vacinacao",
+            "calendario de pagamento", "saque", "cadastro unico", "cadunico",
+        ),
+        "explica": "",
+    },
+}
+
+# Consultas extras para alimentar os níveis 2 a 4 (rodam depois das obrigatórias, dentro do mesmo
+# orçamento de tempo; se o tempo acabar, ficam registradas como não executadas).
+CONSULTAS_CASCATA: List[str] = [
+    "Açailândia OR \"João Lisboa\" OR Davinópolis",
+    "\"Governador Edison Lobão\" OR \"Senador La Rocque\" OR Buritirana",
+    "\"Região Tocantina\"",
+    "\"Porto Franco\" OR \"Estreito MA\" OR \"Amarante do Maranhão\" OR Cidelândia",
+    "\"Governo do Maranhão\"",
+    "Maranhão Assembleia Legislativa OR TJMA OR MPMA",
+    "BR-010 Maranhão OR \"Rio Tocantins\" OR \"Ferrovia Norte-Sul\"",
+    "governo federal repasse municípios FPM OR Fundeb",
+]

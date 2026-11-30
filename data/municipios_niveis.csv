@@ -1,0 +1,46 @@
+municipio,uf,nivel,variantes,nome_sozinho_vale,observacao
+Imperatriz,MA,N1,imperatriz|imperatriz-ma|imperatriz (ma),sim,Município-sede do Radar
+Davinópolis,MA,N2a,davinopolis,sim,Núcleo da Região Tocantina (conurbado com Imperatriz)
+João Lisboa,MA,N2a,joao lisboa,sim,Núcleo da Região Tocantina (conurbado com Imperatriz)
+Governador Edison Lobão,MA,N2a,governador edison lobao|edison lobao,sim,Núcleo da Região Tocantina
+Senador La Rocque,MA,N2a,senador la rocque|la rocque,sim,Núcleo da Região Tocantina
+Buritirana,MA,N2a,buritirana,sim,Núcleo da Região Tocantina
+Açailândia,MA,N2a,acailandia,sim,Polo regional da Região Tocantina (BR-010/BR-222)
+Montes Altos,MA,N2b,montes altos,sim,Região Metropolitana do Sudoeste Maranhense
+Ribamar Fiquene,MA,N2b,ribamar fiquene,sim,Região Metropolitana do Sudoeste Maranhense
+Amarante do Maranhão,MA,N2b,amarante do maranhao,sim,Região Metropolitana do Sudoeste Maranhense
+Cidelândia,MA,N2b,cidelandia,sim,Região Metropolitana do Sudoeste Maranhense
+Itinga do Maranhão,MA,N2b,itinga do maranhao,sim,Região Metropolitana do Sudoeste Maranhense
+São Francisco do Brejão,MA,N2b,sao francisco do brejao,sim,Região Metropolitana do Sudoeste Maranhense
+São Pedro da Água Branca,MA,N2b,sao pedro da agua branca,sim,Região Metropolitana do Sudoeste Maranhense
+Vila Nova dos Martírios,MA,N2b,vila nova dos martirios,sim,Região Metropolitana do Sudoeste Maranhense
+Lajeado Novo,MA,N2b,lajeado novo,sim,Região Metropolitana do Sudoeste Maranhense
+Campestre do Maranhão,MA,N2b,campestre do maranhao,sim,Região Metropolitana do Sudoeste Maranhense
+Porto Franco,MA,N2b,porto franco,sim,Região Metropolitana do Sudoeste Maranhense
+Estreito,MA,N2b,estreito (ma)|estreito-ma|estreito no maranhao|usina de estreito|uhe estreito,nao,Região Metropolitana do Sudoeste Maranhense ('estreito' sozinho é palavra comum)
+Sítio Novo,MA,N2b,sitio novo (ma)|sitio novo do maranhao,nao,Região Metropolitana do Sudoeste Maranhense
+São Luís,MA,N3,sao luis|sao luis (ma)|sao luis-ma,sim,Capital do Maranhão
+São José de Ribamar,MA,N3,sao jose de ribamar,sim,Grande São Luís
+Paço do Lumiar,MA,N3,paco do lumiar,sim,Grande São Luís
+Raposa,MA,N3,raposa (ma)|raposa-ma,nao,Grande São Luís ('raposa' sozinho é palavra comum)
+Caxias,MA,N3,caxias (ma)|caxias-ma|caxias no maranhao,nao,Leste maranhense ('caxias' sozinho confunde com Duque de Caxias)
+Timon,MA,N3,timon,sim,Leste maranhense
+Codó,MA,N3,codo,sim,Leste maranhense
+Bacabal,MA,N3,bacabal,sim,Centro maranhense
+Balsas,MA,N3,balsas,sim,Sul maranhense
+Santa Inês,MA,N3,santa ines,sim,Oeste maranhense
+Pinheiro,MA,N3,pinheiro (ma)|pinheiro-ma,nao,Baixada maranhense ('pinheiro' sozinho é palavra comum)
+Chapadinha,MA,N3,chapadinha,sim,Leste maranhense
+Pedreiras,MA,N3,pedreiras,sim,Centro maranhense
+Presidente Dutra,MA,N3,presidente dutra (ma),nao,Centro maranhense ('presidente dutra' também é rodovia)
+Barra do Corda,MA,N3,barra do corda,sim,Centro maranhense
+Grajaú,MA,N3,grajau (ma)|grajau-ma,nao,Centro maranhense ('grajaú' também é bairro do Rio)
+Carolina,MA,N3,carolina (ma)|carolina-ma|carolina no maranhao,nao,Sul maranhense ('carolina' sozinho é nome próprio)
+Barreirinhas,MA,N3,barreirinhas,sim,Lençóis Maranhenses
+Alcântara,MA,N3,alcantara (ma)|base de alcantara|centro de lancamento de alcantara,nao,Litoral ('alcântara' também é bairro de São Gonçalo/RJ)
+Zé Doca,MA,N3,ze doca,sim,Noroeste maranhense
+Viana,MA,N3,viana (ma)|viana-ma,nao,Baixada maranhense
+Coroatá,MA,N3,coroata,sim,Leste maranhense
+Itapecuru-Mirim,MA,N3,itapecuru mirim|itapecuru-mirim,sim,Norte maranhense
+Rosário,MA,N3,rosario (ma)|rosario-ma,nao,Norte maranhense
+Tutóia,MA,N3,tutoia,sim,Litoral
