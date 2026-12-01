@@ -16,6 +16,8 @@ Regras (configuráveis em src/config.py):
 from __future__ import annotations
 
 import difflib
+from collections import Counter
+from functools import lru_cache
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -87,37 +89,62 @@ def _ordem_nivel(nivel: str) -> int:
     return NIVEIS_GEOGRAFICOS.index(nivel) if nivel in NIVEIS_GEOGRAFICOS else len(NIVEIS_GEOGRAFICOS)
 
 
-def _mesmo_fato(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
-    ua = str(a.get("url_original") or "").strip().lower()
-    ub = str(b.get("url_original") or "").strip().lower()
+def _assinatura(p: Dict[str, Any]) -> Dict[str, Any]:
+    """Tudo o que a comparação de fatos usa, calculado uma vez por pauta (e não a cada par)."""
+    url = str(p.get("url_original") or "").strip().lower()
+    comp = {u.strip().lower() for u in str(p.get("urls_complementares") or "").split(";") if u.strip()}
+    docs = {d.strip().lower() for d in str(p.get("identificadores_documentos") or "").split(";") if d.strip()}
+    titulo = normalizar(p.get("titulo_jornalistico"))
+    return {"url": url, "comp": comp, "docs": docs, "titulo": titulo, "letras": Counter(titulo)}
+
+
+def _mesmo_fato_assinado(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    ua, ub = a["url"], b["url"]
     if ua and ua == ub:
         return True
-    comp_b = {u.strip().lower() for u in str(b.get("urls_complementares") or "").split(";") if u.strip()}
-    comp_a = {u.strip().lower() for u in str(a.get("urls_complementares") or "").split(";") if u.strip()}
-    if (ua and ua in comp_b) or (ub and ub in comp_a):
+    if (ua and ua in b["comp"]) or (ub and ub in a["comp"]):
         return True
-    docs_a = {d.strip().lower() for d in str(a.get("identificadores_documentos") or "").split(";") if d.strip()}
-    docs_b = {d.strip().lower() for d in str(b.get("identificadores_documentos") or "").split(";") if d.strip()}
-    if docs_a & docs_b:
+    if a["docs"] & b["docs"]:
         return True
-    ta = normalizar(a.get("titulo_jornalistico"))
-    tb = normalizar(b.get("titulo_jornalistico"))
+    ta, tb = a["titulo"], b["titulo"]
     if not ta or not tb:
         return False
-    sm = difflib.SequenceMatcher(None, ta, tb)
-    return sm.quick_ratio() >= SIMILARIDADE_DUPLICADA and sm.ratio() >= SIMILARIDADE_DUPLICADA
+    total = len(ta) + len(tb)
+    # Limites superiores exatos de SequenceMatcher.ratio(), do mais barato ao mais caro:
+    # tamanho (real_quick_ratio) e letras em comum (quick_ratio). Só os pares que passam
+    # nos dois pagam o difflib, e o resultado é o mesmo de antes.
+    if 2.0 * min(len(ta), len(tb)) / total < SIMILARIDADE_DUPLICADA:
+        return False
+    comuns = sum((a["letras"] & b["letras"]).values())
+    if 2.0 * comuns / total < SIMILARIDADE_DUPLICADA:
+        return False
+    return _titulos_parecidos(ta, tb)
+
+
+@lru_cache(maxsize=100_000)
+def _titulos_parecidos(ta: str, tb: str) -> bool:
+    """Guardado entre pedidos: os títulos não mudam, só chegam pautas novas a comparar."""
+    return difflib.SequenceMatcher(None, ta, tb).ratio() >= SIMILARIDADE_DUPLICADA
+
+
+def _mesmo_fato(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    return _mesmo_fato_assinado(_assinatura(a), _assinatura(b))
 
 
 def _deduplicar(entradas: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Agrupa o mesmo fato em níveis diferentes. Fica o mais próximo; grupo com arquivada sai inteiro."""
     grupos: List[List[Dict[str, Any]]] = []
+    assinaturas: List[List[Dict[str, Any]]] = []
     for e in entradas:
-        for g in grupos:
-            if any(_mesmo_fato(e["pauta"], o["pauta"]) for o in g):
+        ass = _assinatura(e["pauta"])
+        for g, ags in zip(grupos, assinaturas):
+            if any(_mesmo_fato_assinado(ass, o) for o in ags):
                 g.append(e)
+                ags.append(ass)
                 break
         else:
             grupos.append([e])
+            assinaturas.append([ass])
 
     mantidas: List[Dict[str, Any]] = []
     removidas: List[Dict[str, Any]] = []

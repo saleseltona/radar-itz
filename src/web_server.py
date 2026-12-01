@@ -11,6 +11,7 @@ import json
 import logging
 import mimetypes
 import os
+import threading
 import urllib.parse
 from html import escape as html_escape
 from datetime import datetime
@@ -37,6 +38,7 @@ from src.config import (
 )
 from src.ciclo_isolado import FalhaVarreduraIsolada, executar_em_processo, processo_separado_habilitado
 from src.database import RadarDatabase, get_database
+from src.feed_cascata import montar_feed
 from src.fiorilli_client import FiorilliClient
 from src.pncp_client import PncpClient
 from src.report_generator import garantir_clipping
@@ -780,10 +782,24 @@ def recuperar_execucoes_presas(obter_db: Callable[[], Any]) -> int:
     return total
 
 
+def aquecer_feed_em_segundo_plano(obter_db: Callable[[], Any]) -> None:
+    """Monta o feed em cascata uma vez ao subir: as comparações de títulos ficam guardadas e a
+    primeira abertura do painel não paga esse custo (segundos na CPU do Render Free)."""
+
+    def aquecer() -> None:
+        try:
+            montar_feed(obter_db().get_all_pautas(incluir_arquivadas=True))
+        except Exception as exc:  # noqa: BLE001 - só um aquecimento
+            logger.warning("Aquecimento do feed falhou: %s", mask_secrets(str(exc)))
+
+    threading.Thread(target=aquecer, name="radar-aquecer-feed", daemon=True).start()
+
+
 def run_web_server(host: str = "0.0.0.0", port: int = 8000) -> None:
     server = ThreadingHTTPServer((host, port), RadarAPIHandler)
     logger.info("Radar de Pautas de Imperatriz rodando em http://%s:%d", host, port)
     recuperar_execucoes_presas(RadarAPIHandler.get_db)
+    aquecer_feed_em_segundo_plano(RadarAPIHandler.get_db)
     if agendador_servidor_habilitado(padrao=IS_RENDER):
         iniciar_agendador(get_auto_atualizador)
         logger.info("Agendador do servidor ligado (coleta sozinho e envia notificações).")
