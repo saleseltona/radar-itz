@@ -35,10 +35,12 @@ from src.config import (
     is_supabase_configured,
     mask_secrets,
 )
+from src.ciclo_isolado import FalhaVarreduraIsolada, executar_em_processo, processo_separado_habilitado
 from src.database import RadarDatabase, get_database
 from src.fiorilli_client import FiorilliClient
 from src.pncp_client import PncpClient
 from src.report_generator import garantir_clipping
+from src.supabase_store import CACHE_TABELAS
 from src.pncp_sync import CursorInvalido, SyncEmAndamento, executar_lote
 from src.rotas.comum import (
     ADMIN_TOKEN_ENV,
@@ -455,7 +457,7 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
                 consultas = body.get("consultas_adicionais")
                 if not isinstance(consultas, list):
                     consultas = None
-                executor = lambda: run_radar_cycle(modo="web", consultas_adicionais=consultas)  # noqa: E731
+                executor = lambda: executar_varredura(consultas)  # noqa: E731
                 if body.get("segundo_plano"):
                     # A varredura leva minutos: roda em segundo plano e o painel acompanha por
                     # GET /api/auto-atualizar, sem segurar a conexão (evita timeout/Broken pipe).
@@ -713,9 +715,26 @@ def auto_pncp(db: Any, lote: Callable[..., Dict[str, Any]] = executar_lote, max_
     )
 
 
+def _limpar_caches_apos_varredura() -> None:
+    """A varredura do processo filho gravou direto no banco: o cache deste processo ficou velho."""
+    CACHE_TABELAS.limpar()
+
+
+def executar_varredura(consultas: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Varredura num processo filho de baixa prioridade, para o painel não travar durante ela."""
+    if not processo_separado_habilitado():
+        return run_radar_cycle(modo="web", consultas_adicionais=consultas)
+    try:
+        return executar_em_processo(modo="web", consultas=consultas, ao_terminar=_limpar_caches_apos_varredura)
+    except FalhaVarreduraIsolada:
+        # Se o filho morreu no meio (falta de memória, prazo), a execução ficou EM_ANDAMENTO.
+        recuperar_execucoes_presas(RadarAPIHandler.get_db)
+        raise
+
+
 def _executores_padrao() -> Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]]:
     def varredura(ctx: Dict[str, Any]) -> Dict[str, Any]:
-        return run_radar_cycle(modo="web", consultas_adicionais=ctx.get("consultas_adicionais"))
+        return executar_varredura(ctx.get("consultas_adicionais"))
 
     def pncp(ctx: Dict[str, Any]) -> Dict[str, Any]:
         return auto_pncp(RadarAPIHandler.get_db())

@@ -98,6 +98,14 @@ class CacheTabelas:
             for chave in [k for k in self._itens if k[0] == base and k[1] in tabelas]:
                 del self._itens[chave]
 
+    def limpar(self) -> None:
+        """Descarta tudo (outro processo gravou no banco sem passar por este cache)."""
+        with self._lock:
+            chaves = set(self._geracao) | {(b, t) for (b, t, _) in self._itens}
+            for chave in chaves:
+                self._geracao[chave] = self._geracao.get(chave, 0) + 1
+            self._itens.clear()
+
 
 CACHE_TABELAS = CacheTabelas()
 

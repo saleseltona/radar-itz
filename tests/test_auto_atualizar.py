@@ -398,7 +398,7 @@ class TestRotaAutoAtualizar(unittest.TestCase):
         from src import web_server
 
         os.environ[ADMIN_TOKEN_ENV] = "segredo-teste"
-        with mock.patch.object(web_server, "run_radar_cycle", lambda **kw: {"pautas_novas": 2}):
+        with mock.patch.object(web_server, "executar_varredura", lambda consultas=None: {"pautas_novas": 2}):
             status, data = self.post("/api/executar", "segredo-teste", {"segundo_plano": True})
         self.assertEqual(status, 202)
         self.assertTrue(data["iniciada"])
