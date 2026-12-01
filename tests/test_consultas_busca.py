@@ -132,7 +132,7 @@ class TestQueryRunner(unittest.TestCase):
                 raise http_error(url, 429)
             return rss_fixture(consulta_da_url(url))
 
-        res = QueryRunner(http_get, parse, delay_seconds=0, budget_seconds=60).run(
+        res = QueryRunner(http_get, parse, delay_seconds=0, budget_seconds=60, pausa_limite_seconds=0).run(
             ["Q1 Imperatriz", "Q2 Imperatriz", "Q3 Imperatriz", "Q4 Imperatriz"]
         )
         self.assertEqual(len(chamadas), 2)
@@ -178,7 +178,7 @@ class TestSearchEngineConsultas(unittest.TestCase):
     def _engine(self) -> tuple:
         monitor = FakeErrorMonitor()
         sources = mock.Mock()
-        sources.load_sources_from_csv.return_value = []
+        sources.load_sources.return_value = []
         engine = SearchEngine(db=mock.Mock(), source_manager=sources,
                               page_collector=mock.Mock(), error_monitor=monitor)
         return engine, monitor
@@ -227,7 +227,7 @@ class TestSearchEngineConsultas(unittest.TestCase):
                 raise http_error(url, 429)
             return rss_fixture(consulta_da_url(url))
 
-        runner = QueryRunner(http_get, parse, delay_seconds=0, budget_seconds=60)
+        runner = QueryRunner(http_get, parse, delay_seconds=0, budget_seconds=60, pausa_limite_seconds=0)
         engine.run_search_queries("EXEC-T", ["Q1 Imperatriz", "Q2 Imperatriz", "Q3 Imperatriz"],
                                   LiveNewsFetcher(), runner=runner)
         msgs = [e["mensagem"] for e in monitor.erros]

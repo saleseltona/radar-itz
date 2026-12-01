@@ -32,7 +32,13 @@ STATUS_SEM_TEMPO = "nao_executada_tempo_esgotado"
 
 STATUS_EXECUTADA = (STATUS_COM_ITENS, STATUS_SEM_ITENS)
 
-ORCAMENTO_PADRAO_SEGUNDOS = 45.0
+# 50 consultas levam ~55 s no Render; com 45 s as últimas (derivadas) nunca rodavam.
+ORCAMENTO_PADRAO_SEGUNDOS = 90.0
+
+# Depois de um 429/503, espera este tempo e tenta a mesma consulta de novo antes de desistir
+# das restantes (no máximo MAX_PAUSAS_LIMITE vezes por rodada). 0 desliga a nova tentativa.
+PAUSA_LIMITE_PADRAO_SEGUNDOS = 20.0
+MAX_PAUSAS_LIMITE = 2
 
 # HTTP que indicam limite de taxa / bloqueio temporário do serviço de busca
 HTTP_LIMITE = (429, 503)
@@ -63,6 +69,7 @@ class QueryRunner:
         delay_seconds: Optional[float] = None,
         budget_seconds: Optional[float] = None,
         janela: str = "14d",
+        pausa_limite_seconds: Optional[float] = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -73,6 +80,10 @@ class QueryRunner:
         )
         self.budget_seconds = (
             _env_float("RADAR_QUERY_BUDGET_SECONDS", ORCAMENTO_PADRAO_SEGUNDOS) if budget_seconds is None else budget_seconds
+        )
+        self.pausa_limite_seconds = (
+            _env_float("RADAR_QUERY_PAUSA_LIMITE_SECONDS", PAUSA_LIMITE_PADRAO_SEGUNDOS)
+            if pausa_limite_seconds is None else pausa_limite_seconds
         )
         self.janela = janela
         self.clock = clock
@@ -92,6 +103,7 @@ class QueryRunner:
         itens: List[Dict[str, Any]] = []
         inicio = self.clock()
         motivo_parada = ""
+        pausas_limite = 0
 
         for idx, consulta in enumerate(lista):
             url = build_google_news_url(consulta, self.janela)
@@ -112,7 +124,15 @@ class QueryRunner:
                 continue
 
             try:
-                xml_text = self.http_get(url)
+                try:
+                    xml_text = self.http_get(url)
+                except urllib.error.HTTPError as e:
+                    if e.code not in HTTP_LIMITE or not self._pode_pausar(pausas_limite, inicio):
+                        raise
+                    # Limite costuma ser passageiro: espera e tenta esta mesma consulta mais uma vez.
+                    pausas_limite += 1
+                    self.sleep(self.pausa_limite_seconds)
+                    xml_text = self.http_get(url)
             except urllib.error.HTTPError as e:
                 entrada["erro"] = mask_secrets(f"HTTP {e.code}: {e.reason}")
                 if e.code in HTTP_LIMITE:
@@ -139,6 +159,7 @@ class QueryRunner:
             contagem[r["status"]] = contagem.get(r["status"], 0) + 1
 
         return {
+            "pausas_por_limite": pausas_limite,
             "itens": itens,
             "relatorio": relatorio,
             "total_previstas": len(lista),
@@ -146,6 +167,11 @@ class QueryRunner:
             "contagem_por_status": contagem,
             "duracao_segundos": round(self.clock() - inicio, 2),
         }
+
+    def _pode_pausar(self, pausas_feitas: int, inicio: float) -> bool:
+        if self.pausa_limite_seconds <= 0 or pausas_feitas >= MAX_PAUSAS_LIMITE:
+            return False
+        return (self.clock() - inicio) + self.pausa_limite_seconds < self.budget_seconds
 
 
 def resumo_cobertura(resultado: Dict[str, Any]) -> str:

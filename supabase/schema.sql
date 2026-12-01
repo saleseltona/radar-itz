@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS public.fontes (
     metodo_acesso TEXT DEFAULT 'HTTP Direto / Verificador',
     observacoes_limitacoes TEXT DEFAULT '',
     erro_identificado TEXT DEFAULT '',
-    proxima_acao_recomendada TEXT DEFAULT ''
+    proxima_acao_recomendada TEXT DEFAULT '',
+    origem TEXT DEFAULT 'csv'
 );
 
 -- 2. Histórico de execuções do radar

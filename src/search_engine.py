@@ -229,10 +229,10 @@ class SearchEngine:
         cada uma como busca real no Google News RSS (ver `src/query_runner.py`), além do
         G1 MA RSS, do portal da Prefeitura e das fontes cadastradas.
         """
-        # As da cascata vêm logo depois das obrigatórias: alimentam o fallback dos níveis 2 a 4.
-        todas_consultas = (
-            list(CONSULTAS_OBRIGATORIAS) + consultas_cascata_ligadas() + list(CONSULTAS_DERIVADAS)
-        )
+        # Ordem: obrigatórias, derivadas (investigações de Imperatriz) e termos do painel; a cascata
+        # (níveis 2 a 4, só usada no fallback) vai por último. Antes a cascata vinha no meio e as
+        # derivadas ficavam sem tempo em todo ciclo.
+        todas_consultas = list(CONSULTAS_OBRIGATORIAS) + list(CONSULTAS_DERIVADAS)
         if consultas_adicionais:
             for extra in consultas_adicionais:
                 termo = str(extra or "").strip()
@@ -242,6 +242,7 @@ class SearchEngine:
                 if "imperatriz" not in termo.lower():
                     termo = f"{termo} Imperatriz"
                 todas_consultas.append(termo)
+        todas_consultas += consultas_cascata_ligadas()
 
         logger.info(
             "Iniciando varredura de %d consultas de pesquisa em Imperatriz (MA)...",
@@ -251,7 +252,7 @@ class SearchEngine:
         integrations = get_configured_integrations()
 
         # Carrega todas as fontes cadastradas
-        fontes_cadastradas = self.source_manager.load_sources_from_csv()
+        fontes_cadastradas = self.source_manager.load_sources()
         fontes_instagram = [f for f in fontes_cadastradas if "instagram.com" in f.get("url", "").lower()]
         fontes_web = [f for f in fontes_cadastradas if "instagram.com" not in f.get("url", "").lower()]
 
