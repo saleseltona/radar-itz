@@ -18,6 +18,9 @@ from src.database import RadarDatabase
 
 logger = logging.getLogger("radar_imperatriz.source_manager")
 
+# Fonte cadastrada pelo painel/CLI: entra na coleta mesmo sem estar no fontes.csv.
+ORIGEM_PAINEL = "painel"
+
 
 class SourceManager:
     """Gerencia cadastro e integridade das fontes monitoradas."""
@@ -81,7 +84,37 @@ class SourceManager:
 
         return fontes
 
-    def _sync_fonte_to_db(self, fonte: Dict[str, str]) -> None:
+    def load_sources(self) -> List[Dict[str, str]]:
+        """Fontes do ciclo: as do fontes.csv mais as cadastradas pelo painel (origem 'painel').
+
+        O fontes.csv do servidor fica num disco que o Render apaga a cada deploy; o cadastro feito
+        pelo painel sobrevive no banco. Linhas antigas do banco sem origem 'painel' (endereços que
+        saíram do CSV) não voltam para a coleta.
+        """
+        fontes = self.load_sources_from_csv()
+        vistas = {f["url"].lower() for f in fontes}
+        try:
+            do_banco = self.db.get_all_fontes()
+        except Exception as exc:
+            logger.warning("Fontes do banco indisponíveis; usando só o fontes.csv: %s", mask_secrets(str(exc)))
+            return fontes
+        for f in do_banco:
+            url = str(f.get("url") or "").strip()
+            if str(f.get("origem") or "") != ORIGEM_PAINEL or url.lower() in vistas:
+                continue
+            if not self.validate_url(url):
+                continue
+            vistas.add(url.lower())
+            fontes.append({
+                "nome": str(f.get("nome") or url),
+                "tipo": str(f.get("tipo") or ""),
+                "url": url,
+                "prioridade": str(f.get("prioridade") or "Média"),
+                "temas": str(f.get("temas") or ""),
+            })
+        return fontes
+
+    def _sync_fonte_to_db(self, fonte: Dict[str, str], origem: str = "") -> None:
         """Sincroniza fonte do CSV para a base SQLite com metadados operacionais."""
         tipo = fonte.get("tipo", "").lower()
         url = fonte.get("url", "")
@@ -112,6 +145,8 @@ class SourceManager:
                 if is_instagram
                 else "Consultar via requisição HTTP/RSS regular"
             ),
+            # Vazio mantém a origem já gravada (a fonte do painel não vira 'csv' por engano).
+            "origem": origem,
         }
         self.db.upsert_fonte(dados_completos)
 
@@ -142,7 +177,7 @@ class SourceManager:
             "temas": temas_clean,
         }
 
-        self._sync_fonte_to_db(fonte_dict)
+        self._sync_fonte_to_db(fonte_dict, origem=ORIGEM_PAINEL)
 
         if persist_csv:
             self._append_to_csv(fonte_dict)

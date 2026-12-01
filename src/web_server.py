@@ -88,6 +88,14 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
 
     _db: Optional[RadarDatabase] = None
 
+    def handle(self) -> None:
+        # Navegador que fecha a aba ou cancela um fetch no meio da resposta não é erro do servidor:
+        # sem isto, cada caso gerava um traceback "Broken pipe" inteiro no log do Render.
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     @classmethod
     def get_db(cls) -> Any:
         """Seleciona Supabase (quando configurado) ou inicializa SQLite local sob demanda."""

@@ -129,6 +129,17 @@ def calcular_cascata(db: Any) -> Dict[str, Any]:
         return {}
 
 
+def contar_fontes_com_falha(fontes_do_ciclo: List[Dict[str, Any]], fontes_db: List[Dict[str, Any]]) -> int:
+    """Fontes deste ciclo com erro/bloqueio. Linhas antigas do banco que não estão mais no ciclo
+    (endereços trocados no fontes.csv) não contam."""
+    urls = {str(f.get("url") or "").lower() for f in fontes_do_ciclo}
+    return sum(
+        1 for f in fontes_db
+        if str(f.get("url") or "").lower() in urls
+        and ("bloqueio" in str(f.get("situacao_funcionamento") or "").lower() or f.get("erro_identificado"))
+    )
+
+
 def situacao_da_execucao(fontes_consultadas: int, fontes_com_falha: int) -> str:
     """CONCLUIDA no caso normal; PARCIAL quando mais da metade das fontes falhou."""
     if fontes_consultadas > 0 and fontes_com_falha * 2 > fontes_consultadas:
@@ -216,7 +227,7 @@ def _executar_ciclo(
         }
 
     # 2. Carrega fontes e executa pesquisa
-    fontes_carregadas = source_manager.load_sources_from_csv()
+    fontes_carregadas = source_manager.load_sources()
     search_results = search_engine.execute_queries(id_execucao, consultas_adicionais)
     itens_coletados = search_results.get("itens_coletados", [])
 
@@ -399,11 +410,8 @@ def _executar_ciclo(
 
     duracao = time.time() - start_time
 
-    # 5. Total de fontes com falha de consulta
-    todas_fontes_db = db.get_all_fontes()
-    fontes_com_falha_contador = sum(
-        1 for f in todas_fontes_db if "bloqueio" in f.get("situacao_funcionamento", "").lower() or f.get("erro_identificado")
-    )
+    # 5. Total de fontes com falha de consulta (só as que entraram neste ciclo)
+    fontes_com_falha_contador = contar_fontes_com_falha(fontes_carregadas, db.get_all_fontes())
 
     # 5b. Feed em cascata geográfica: grava nível/motivo do fallback e resume a rodada.
     cascata = calcular_cascata(db)

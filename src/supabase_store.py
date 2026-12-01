@@ -493,6 +493,10 @@ class SupabaseDatabase:
             "erro_identificado": str(fonte.get("erro_identificado") or ""),
             "proxima_acao_recomendada": pick("proxima_acao_recomendada", ""),
         }
+        # 'painel' nunca volta a 'csv'; sem origem informada, mantém a gravada.
+        origem = str(fonte.get("origem") or "")
+        if origem == "painel" or (not existing and origem):
+            payload["origem"] = origem
         self.client.upsert("fontes", [payload], on_conflict="url")
 
     def log_collected_page(

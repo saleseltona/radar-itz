@@ -100,7 +100,8 @@ class RadarDatabase:
                     metodo_acesso TEXT DEFAULT 'HTTP Direto / Verificador',
                     observacoes_limitacoes TEXT DEFAULT '',
                     erro_identificado TEXT DEFAULT '',
-                    proxima_acao_recomendada TEXT DEFAULT ''
+                    proxima_acao_recomendada TEXT DEFAULT '',
+                    origem TEXT DEFAULT 'csv'
                 );
 
                 CREATE TABLE IF NOT EXISTS execucoes (
@@ -379,6 +380,10 @@ class RadarDatabase:
             for col in COLUNAS_GEO_PAUTAS:
                 if col not in cols:
                     conn.execute(f"ALTER TABLE pautas ADD COLUMN {col} TEXT DEFAULT ''")
+            # Origem da fonte ('csv' ou 'painel'), para a coleta não perder o cadastro do painel
+            cols_fontes = {r[1] for r in conn.execute("PRAGMA table_info(fontes)").fetchall()}
+            if "origem" not in cols_fontes:
+                conn.execute("ALTER TABLE fontes ADD COLUMN origem TEXT DEFAULT 'csv'")
             cols_exec = {r[1] for r in conn.execute("PRAGMA table_info(execucoes)").fetchall()}
             for col, tipo in COLUNAS_CASCATA_EXECUCOES.items():
                 if col not in cols_exec:
@@ -473,8 +478,9 @@ class RadarDatabase:
                 INSERT INTO fontes (
                     nome, tipo, url, prioridade, temas,
                     situacao_funcionamento, ultima_consulta, ultima_coleta_sucesso,
-                    metodo_acesso, observacoes_limitacoes, erro_identificado, proxima_acao_recomendada
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    metodo_acesso, observacoes_limitacoes, erro_identificado, proxima_acao_recomendada,
+                    origem
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), 'csv'))
                 ON CONFLICT(url) DO UPDATE SET
                     nome = excluded.nome,
                     tipo = excluded.tipo,
@@ -504,6 +510,10 @@ class RadarDatabase:
                     proxima_acao_recomendada = CASE
                         WHEN excluded.proxima_acao_recomendada != '' THEN excluded.proxima_acao_recomendada
                         ELSE fontes.proxima_acao_recomendada
+                    END,
+                    origem = CASE
+                        WHEN excluded.origem = 'painel' THEN 'painel'
+                        ELSE fontes.origem
                     END
                 """,
                 (
@@ -519,6 +529,7 @@ class RadarDatabase:
                     fonte.get("observacoes_limitacoes", ""),
                     fonte.get("erro_identificado", ""),
                     fonte.get("proxima_acao_recomendada", ""),
+                    fonte.get("origem", ""),
                 ),
             )
 

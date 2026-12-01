@@ -107,6 +107,8 @@ CONSULTAS_DERIVADAS: List[str] = [
     "Imperatriz Salimp Academia Imperatrizense de Letras 2026",
     "Imperatriz Ratrans transporte coletivo sentença judicial",
     "Imperatriz Pregão Eletrônico SEMUS EJA robótica",
+    # O site do IFMA recusa o coletor (HTTP 403); as notícias do campus chegam pela busca.
+    "IFMA Campus Imperatriz",
 ]
 
 # Esquema fixo de colunas de pautas_novas.csv baseado na Seção 9
