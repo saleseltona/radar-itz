@@ -32,6 +32,11 @@
     html { -webkit-text-size-adjust: 100%; }
     body { font-feature-settings: "ss01" 1, "cv11" 1; font-variant-numeric: tabular-nums; text-rendering: optimizeLegibility; }
     ::selection { background: #fbe4d8; color: #4a1503; }
+    /* App instalado no iPhone (status bar translúcida): o topo desce abaixo do relógio/notch. */
+    :root { --rd-safe-top: env(safe-area-inset-top, 0px); }
+    #app-topo { height: calc(4rem + var(--rd-safe-top)); padding-top: var(--rd-safe-top); }
+    #app-conteudo { padding-top: calc(5rem + var(--rd-safe-top)); }
+    #app-sidebar { padding-top: calc(1rem + var(--rd-safe-top)); }
     :focus-visible { outline: 2px solid var(--rd-accent); outline-offset: 2px; }
     [class*="font-headline-xl"], [class*="font-headline-lg"], [class*="font-headline-md"] { font-optical-sizing: auto; font-variant-numeric: lining-nums tabular-nums; }
     .material-symbols-outlined { font-variation-settings: "wght" 350, "opsz" 24; }
@@ -221,7 +226,7 @@
   <!-- ========================================== -->
   <div id="app-main-wrap" class="lg:pl-72">
     <!-- HEADER SUPERIOR -->
-    <header class="fixed top-0 left-0 lg:left-72 right-0 h-16 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.05)] z-40 px-4 lg:px-gutter-desktop flex items-center justify-between gap-3">
+    <header id="app-topo" class="fixed top-0 left-0 lg:left-72 right-0 h-16 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.05)] z-40 px-4 lg:px-gutter-desktop flex items-center justify-between gap-3">
       <div class="flex items-center gap-2 flex-1 max-w-2xl">
         <button onclick="toggleMobileSidebar(true)" class="lg:hidden p-2 rounded-full bg-surface-container-lowest text-on-surface shadow-sm" type="button" aria-label="Abrir menu">
           <span class="material-symbols-outlined text-[20px]">menu</span>
@@ -255,7 +260,7 @@
       </div>
     </header>
 
-    <main class="relative pt-20 bg-surface min-h-screen w-full px-4 lg:px-gutter-desktop pb-12">
+    <main id="app-conteudo" class="relative pt-20 bg-surface min-h-screen w-full px-4 lg:px-gutter-desktop pb-12">
       <div id="view-dashboard" class="flex flex-col w-full gap-5">
 
         <!-- ========================================== -->
