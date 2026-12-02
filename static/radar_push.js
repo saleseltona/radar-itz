@@ -9,6 +9,7 @@
 (function () {
   'use strict';
   var BTN_ID = 'radar-push-btn';
+  var LINHA_ID = 'radar-push-linha'; // mesma ação dentro do sino: aparece em qualquer aba e no celular
   var PAINEL_ID = 'radar-push-painel';
   var chavePublica = null;
   var configurado = null;
@@ -43,9 +44,23 @@
     return el;
   }
 
-  function desenhar(icone, texto, titulo) {
-    var el = botao();
-    if (!el) { return; }
+  // O botão do topo fica no cabeçalho do painel, que some na aba Feed e no celular.
+  // Esta linha fica no alto da lista do sino, visível em todas as abas.
+  function linhaSino() {
+    var el = document.getElementById(LINHA_ID);
+    if (el) { return el; }
+    var lista = document.getElementById('notifications-list');
+    if (!lista || !lista.parentNode) { return null; }
+    el = document.createElement('button');
+    el.id = LINHA_ID;
+    el.type = 'button';
+    el.className = 'w-full flex items-center gap-2 px-3 py-2.5 mb-2 rounded-xl bg-primary-fixed text-on-primary-fixed font-label-md text-label-md font-semibold text-left';
+    el.onclick = function (ev) { ev.stopPropagation(); aoClicar(); };
+    lista.parentNode.insertBefore(el, lista);
+    return el;
+  }
+
+  function preencher(el, icone, texto, titulo) {
     el.innerHTML = '';
     var ic = document.createElement('span');
     ic.className = 'material-symbols-outlined text-[17px]';
@@ -56,6 +71,20 @@
     el.appendChild(tx);
     el.title = titulo || '';
   }
+
+  function desenhar(icone, texto, titulo) {
+    var el = botao();
+    if (el) { preencher(el, icone, texto, titulo); }
+    var linha = linhaSino();
+    if (linha) { preencher(linha, icone, TEXTO_SINO[texto] || texto, titulo); }
+  }
+
+  // No sino o texto precisa dizer o que é, sem o contexto do botão do topo.
+  var TEXTO_SINO = {
+    'Instalar app': 'Receber avisos no iPhone: instalar o app',
+    'Ativar avisos': 'Ativar avisos neste aparelho',
+    'Avisos ligados': 'Avisos ligados neste aparelho',
+  };
 
   function painel(html) {
     fecharPainel();

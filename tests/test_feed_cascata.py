@@ -458,3 +458,22 @@ class TestClassificadorPrioridades(unittest.TestCase):
     def test_nacional_no_titulo_nao_vence_municipio_no_corpo(self) -> None:
         g = classificar({"titulo": "Festival nacional de quadrilhas começa sexta", "conteudo_integral": "Na Beira-Rio de Imperatriz."})
         self.assertEqual(g["nivel_geografico"], "N1")
+
+
+class TestDeduplicacaoRapida(unittest.TestCase):
+    """Os atalhos antes do difflib são limites superiores exatos: nunca mudam o resultado."""
+
+    def test_atalhos_iguais_ao_difflib(self) -> None:
+        import difflib
+        import random
+
+        from src.feed_cascata import SIMILARIDADE_DUPLICADA, _assinatura, _mesmo_fato_assinado
+
+        random.seed(7)
+        palavras = "prefeitura imperatriz obra rua bairro hospital chuva alagamento camara vereador contrato escola".split()
+        titulos = [" ".join(random.choice(palavras) for _ in range(random.randint(2, 9))) for _ in range(150)]
+        assin = [_assinatura({"titulo_jornalistico": t}) for t in titulos]
+        for i in range(len(titulos)):
+            for j in range(len(titulos)):
+                esperado = difflib.SequenceMatcher(None, titulos[i], titulos[j]).ratio() >= SIMILARIDADE_DUPLICADA
+                self.assertEqual(_mesmo_fato_assinado(assin[i], assin[j]), esperado, (titulos[i], titulos[j]))
