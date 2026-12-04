@@ -915,6 +915,17 @@ function toggleNotificationsDropdown(forceState) {
   }
 }
 
+// Fecha o dropdown do sino ao tocar fora dele ou com Esc (antes só pelo "Fechar").
+document.addEventListener('click', (e) => {
+  const dd = document.getElementById('notifications-dropdown');
+  if (!dd || dd.classList.contains('hidden')) return;
+  if (e.target.closest('#notifications-dropdown, #btn-notifications')) return;
+  dd.classList.add('hidden');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') toggleNotificationsDropdown(false);
+});
+
 function setActiveNavButton(btnEl) {
   if (!btnEl) return;
   document.querySelectorAll('#sidebar-nav .nav-item').forEach(b => {
