@@ -13,6 +13,7 @@ let currentSortOrder = 'recentes';
 let showingArchivedPautas = false;
 let archivedPautasCount = 0;
 let ultimasPautasVisiveis = [];
+let ultimasNovas = [];
 const CARDS_POR_VEZ = 60;
 let limiteCards = CARDS_POR_VEZ;
 let currentOpenPautaId = '';
@@ -100,6 +101,105 @@ function parsePautaDate(p) {
 }
 
 // ---------------------------
+// "Chegaram agora": as pautas que entraram no Radar desde a última visita a este aparelho (as que
+// as notificações avisaram) ficam no topo do feed, em qualquer filtro de cascata/período.
+// O link da notificação traz ?novas=id1,id2: essas vêm primeiro, com destaque, e a tela rola até
+// elas. Sempre entram as das últimas NOVAS_MIN_HORAS; na primeira visita, as de NOVAS_PRIMEIRA_HORAS.
+// Sair do app (aba escondida) marca a visita; "Já vi" esvazia o bloco na hora.
+// ---------------------------
+const NOVAS_MIN_HORAS = 2;
+const NOVAS_PRIMEIRA_HORAS = 12;
+const NOVAS_VISTO_CHAVE = 'radar_feed_visto_em';
+const pautasNotificadas = new Set();
+let notificadasBuscando = false;   // aviso tocado, mas a pauta ainda não está na lista da tela
+let notificadasRolou = false;
+
+function lerVistoEm() {
+  try { return Number(localStorage.getItem(NOVAS_VISTO_CHAVE)) || 0; } catch (_) { return 0; }
+}
+function gravarVistoEm(t) {
+  try { localStorage.setItem(NOVAS_VISTO_CHAVE, String(t)); } catch (_) { /* sem storage */ }
+}
+// Fixo enquanto a tela está aberta, para o bloco não encolher durante a leitura.
+let novasVistoEm = lerVistoEm();
+
+(function lerPautasNotificadas() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const bruto = q.get('novas') || '';
+    bruto.split(',').map(t => t.trim()).filter(t => /^[A-Za-z0-9_-]{1,64}$/.test(t)).slice(0, 50)
+      .forEach(id => pautasNotificadas.add(id));
+    if (pautasNotificadas.size) {
+      notificadasBuscando = true;
+      // Tira o ?novas= da barra: recarregar a página não repete o destaque.
+      q.delete('novas');
+      const resto = q.toString();
+      history.replaceState(null, '', window.location.pathname + (resto ? '?' + resto : '') + window.location.hash);
+    }
+  } catch (_) { /* navegador sem URLSearchParams/history */ }
+})();
+
+// Sair do app conta como visita. Voltar depois de mais de 10 min recomeça o bloco a partir dela.
+(function marcarVisitas() {
+  let escondidoEm = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      escondidoEm = Date.now();
+      if (feedJaMostrado && !showingArchivedPautas) gravarVistoEm(escondidoEm);
+    } else if (escondidoEm && Date.now() - escondidoEm > 10 * 60 * 1000) {
+      novasVistoEm = lerVistoEm();
+      pautasNotificadas.clear();
+      if (typeof filterPautas === 'function' && pautasData.length) filterPautas();
+    }
+  });
+})();
+
+function jaViNovas() {
+  novasVistoEm = Date.now();
+  gravarVistoEm(novasVistoEm);
+  pautasNotificadas.clear();
+  notificadasBuscando = false;
+  // "Já vi" esvazia o bloco agora, sem esperar as horas mínimas.
+  novasJaVistasAgora = true;
+  filterPautas();
+}
+let novasJaVistasAgora = false;
+
+function momentoChegada(p) {
+  const iso = p && (p.chegou_em || '');
+  let t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t) && p && p.data_hora_coleta) t = Date.parse(String(p.data_hora_coleta).replace(' ', 'T'));
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function limiteNovas() {
+  const agora = Date.now();
+  if (novasJaVistasAgora) return novasVistoEm;
+  if (!novasVistoEm) return agora - NOVAS_PRIMEIRA_HORAS * 3600 * 1000;
+  return Math.min(novasVistoEm, agora - NOVAS_MIN_HORAS * 3600 * 1000);
+}
+
+function pautasRecemChegadas(fonte) {
+  const limite = limiteNovas();
+  const avisada = p => (pautasNotificadas.has(pautaIdDe(p)) ? 1 : 0);
+  return (fonte || [])
+    .filter(p => !p.arquivada && (momentoChegada(p) > limite || avisada(p)))
+    .sort((a, b) => (avisada(b) - avisada(a)) || (momentoChegada(b) - momentoChegada(a)));
+}
+
+function textoChegada(p) {
+  const t = momentoChegada(p);
+  if (!t) return '';
+  const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `há ${h} h` : 'ontem';
+}
+
+function pautaIdDe(p) { return String((p && (p.id_pauta || p.id)) || ''); }
+
+// ---------------------------
 // Carregamento Inicial
 // ---------------------------
 async function loadAllData() {
@@ -164,32 +264,51 @@ async function mostrarFeedGuardado() {
 async function loadPautasAndStats() {
   const guardadoNaTela = await mostrarFeedGuardado();
   try {
-    const reqs = [
-      pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&campos=painel`),
-      pncpFetch('/api/stats'),
-    ];
-    if (showingArchivedPautas) {
-      reqs.push(pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only&campos=painel`));
-    }
-    // Feed em cascata geográfica (painel_cascata.js) carrega junto; falha nele não derruba o feed.
+    // As três respostas saem juntas, mas o feed aparece assim que as pautas chegam: estatísticas e
+    // cascata (mais lentas no servidor) entram depois, sem segurar a lista.
+    const pedidoPautas = pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&campos=painel`);
+    const pedidoStats = pncpFetch('/api/stats').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const pedidoArq = showingArchivedPautas
+      ? pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only&campos=painel`)
+      : null;
+    // Feed em cascata geográfica (painel_cascata.js); falha nele não derruba o feed.
     const cascataPronta = typeof buscarCascata === 'function' ? buscarCascata() : Promise.resolve(null);
-    const [resPautas, resStats, resArq] = await Promise.all(reqs);
+
+    const resPautas = await pedidoPautas;
     if (!resPautas.ok) throw new Error('HTTP ' + resPautas.status);
     const pautas = await resPautas.json();
-    const arquivadas = resArq ? await resArq.json() : [];
-    const stats = resStats.ok ? await resStats.json() : null;
-    const cascata = await cascataPronta;
-    if (typeof aplicarCascata === 'function') aplicarCascata(cascata);
-    aplicarPautasEStats(pautas, stats, arquivadas);
+    let arquivadas = [];
+    if (pedidoArq) {
+      const resArq = await pedidoArq;
+      arquivadas = resArq.ok ? await resArq.json() : [];
+    }
+    // Até a cascata nova chegar, vale a que já estava na tela (do feed guardado); as pautas que
+    // chegaram agora aparecem de qualquer jeito no bloco "Chegaram agora".
+    // Resposta do servidor: se a pauta avisada não veio (já arquivada), para de "buscar".
+    notificadasBuscando = false;
+    aplicarPautasEStats(pautas, null, arquivadas);
     feedJaMostrado = true;
+
+    const [stats, cascata] = await Promise.all([pedidoStats, cascataPronta]);
+    if (stats) updateHeroAndSidebarStats(stats);
+    if (typeof aplicarCascata === 'function' && (cascata || !cascataData)) {
+      aplicarCascata(cascata);
+      updateCategoryCounts();
+      filterPautas();
+    }
     if (!showingArchivedPautas && typeof feedGuardadoSalvar === 'function') {
-      feedGuardadoSalvar({ pautas, stats, cascata });
+      const parte = { pautas };
+      if (stats) parte.stats = stats;
+      if (cascata) parte.cascata = cascata;
+      feedGuardadoSalvar(parte);
     }
   } catch (err) {
     console.error('Erro ao carregar pautas:', err);
     if (guardadoNaTela || (feedJaMostrado && pautasData.length)) {
       // Sem servidor agora: o feed guardado continua na tela.
+      notificadasBuscando = false;
       if (typeof showPncpToast === 'function') showPncpToast('Sem conexão com o servidor; mostrando o feed guardado.', true);
+      filterPautas();
       return;
     }
     const container = document.getElementById('pautas-cards-container');
@@ -430,7 +549,7 @@ function filterPautas() {
   const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
   const timeFiltered = getTimeFilteredPautas();
 
-  const filtered = timeFiltered.filter(p => {
+  const passa = p => {
     let matchCat = true;
     if (currentCategory === 'Pautas urgentes') {
       matchCat = (p.prioridade === 'Emergência' || p.categoria === 'Pautas urgentes');
@@ -447,14 +566,24 @@ function filterPautas() {
       (p.identificadores_documentos && p.identificadores_documentos.toLowerCase().includes(q))
     );
     return matchCat && matchQ;
-  });
+  };
 
+  // "Chegaram agora" vem de todas as ativas (a cascata e o período não escondem o que acabou de
+  // chegar); categoria e busca continuam valendo. Abaixo, o feed normal sem repeti-las.
+  ultimasNovas = showingArchivedPautas ? [] : pautasRecemChegadas(pautasData).filter(passa);
+  const idsNovas = new Set(ultimasNovas.map(pautaIdDe));
+  const filtered = timeFiltered.filter(p => passa(p) && !idsNovas.has(pautaIdDe(p)));
+  if (notificadasBuscando && [...pautasNotificadas].some(id => idsNovas.has(id))) notificadasBuscando = false;
+
+  const total = filtered.length + ultimasNovas.length;
   const badgeEl = document.getElementById('pautas-count-badge');
-  if (badgeEl) badgeEl.innerText = `${filtered.length} exibidas`;
+  if (badgeEl) badgeEl.innerText = `${total} exibidas`;
 
-  ultimasPautasVisiveis = filtered;
+  ultimasPautasVisiveis = [...ultimasNovas, ...filtered];
   const tudoBtn = document.getElementById('btn-pautas-arquivar-tudo');
-  if (tudoBtn) tudoBtn.classList.toggle('hidden', showingArchivedPautas || !filtered.length);
+  if (tudoBtn) tudoBtn.classList.toggle('hidden', showingArchivedPautas || !total);
+  const selBtn = document.getElementById('btn-pautas-selecionar');
+  if (selBtn) selBtn.classList.toggle('hidden', showingArchivedPautas || !total);
 
   limiteCards = CARDS_POR_VEZ;
   renderCards(filtered);
@@ -469,8 +598,9 @@ function renderCards(list) {
   const container = document.getElementById('pautas-cards-container');
   if (!container) return;
 
-  if (!list.length && typeof radarGeoVazio === 'function' && radarGeoVazio(container)) return;
-  if (!list.length) {
+  const novas = showingArchivedPautas ? [] : ultimasNovas;
+  if (!list.length && !novas.length && typeof radarGeoVazio === 'function' && radarGeoVazio(container)) return;
+  if (!list.length && !novas.length) {
     container.innerHTML = showingArchivedPautas
       ? `
       <div class="bg-surface-container-lowest rounded-lg p-6 text-center shadow-sm flex flex-col items-center gap-2">
@@ -492,7 +622,51 @@ function renderCards(list) {
   }
 
   const restantes = Math.max(0, list.length - limiteCards);
-  container.innerHTML = list.slice(0, limiteCards).map(p => {
+  const cartoes = list.slice(0, limiteCards).map(cartaoPautaHtml).join('');
+  container.innerHTML = blocoNovasHtml(novas)
+    + (novas.length && list.length ? '<p class="rf-novas-resto">Restante do feed</p>' : '')
+    + cartoes
+    + (restantes ? `
+    <div class="col-span-full flex justify-center py-2">
+      <button onclick="mostrarMaisPautas()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold" type="button">Mostrar mais ${Math.min(restantes, CARDS_POR_VEZ)} de ${restantes}</button>
+    </div>` : '');
+  if (typeof radarSelecaoAplicar === 'function') radarSelecaoAplicar();
+  rolarParaNotificadas(container);
+}
+
+function blocoNovasHtml(novas) {
+  if (!novas.length && !notificadasBuscando) return '';
+  const buscando = notificadasBuscando
+    ? `<div class="rf-novas-buscando" role="status"><span class="material-symbols-outlined" aria-hidden="true">sync</span>Buscando a pauta da notificação…</div>`
+    : '';
+  const n = novas.length;
+  return `
+    <section class="rf-novas" aria-label="Chegaram agora">
+      <header class="rf-novas-cab">
+        <span class="material-symbols-outlined" aria-hidden="true">notifications_active</span>
+        <strong>Chegaram agora</strong>
+        <span class="rf-novas-n">${n}</span>
+        <span class="rf-novas-dica">desde a sua última visita</span>
+        ${n ? '<button type="button" class="rf-novas-visto" onclick="jaViNovas()">Já vi</button>' : ''}
+      </header>
+      ${buscando}
+      ${novas.map(cartaoPautaHtml).join('')}
+    </section>`;
+}
+
+// Depois de tocar na notificação: rola até a primeira pauta avisada (uma vez só).
+function rolarParaNotificadas(container) {
+  if (notificadasRolou || !pautasNotificadas.size) return;
+  const alvo = container.querySelector('article.rf-notificada') || (notificadasBuscando ? container.querySelector('.rf-novas') : null);
+  if (!alvo) return;
+  if (!notificadasBuscando) notificadasRolou = true;
+  requestAnimationFrame(() => {
+    const topo = alvo.getBoundingClientRect().top + window.scrollY - 96;
+    window.scrollTo({ top: Math.max(0, topo), behavior: 'smooth' });
+  });
+}
+
+function cartaoPautaHtml(p) {
     const pautaId = p.id_pauta || p.id || '';
     const score = p.pontuacao_editorial ?? p.score_relevancia ?? 0;
     const dtInfo = parsePautaDate(p);
@@ -518,6 +692,11 @@ function renderCards(list) {
     const thumbHtml = p.imagem_capa
       ? `<img src="${escapeHtml(safeUrl(p.imagem_capa))}" alt="" class="w-20 h-16 rounded-lg object-cover shrink-0 bg-surface-container-low" onerror="this.style.display='none'"/>`
       : '';
+    const notificada = pautasNotificadas.has(String(pautaId)) && !p.arquivada;
+    const chegada = !p.arquivada && ultimasNovas.includes(p) ? textoChegada(p) : '';
+    const chegadaBadge = notificada
+      ? `<span class="rf-selo-notif"><span class="material-symbols-outlined" aria-hidden="true">notifications_active</span>Notificada${chegada ? ' · ' + escapeHtml(chegada) : ''}</span>`
+      : (chegada ? `<span class="rf-selo-chegou">Chegou ${escapeHtml(chegada)}</span>` : '');
     const archivedBadge = p.arquivada
       ? `<span class="bg-amber-100 text-amber-950 font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">Arquivada</span>`
       : '';
@@ -532,8 +711,9 @@ function renderCards(list) {
          </button>`;
 
     return `
-      <article data-pauta-id="${escapeHtml(pautaId)}"${p.arquivada ? ' data-arquivada="1"' : ''} class="bg-surface-container-lowest rounded-lg p-4 shadow-sm relative overflow-hidden flex flex-col gap-2.5 group hover:shadow-md transition-all cursor-pointer" onclick="openModal(${jsArg(pautaId)})">
+      <article data-pauta-id="${escapeHtml(pautaId)}"${p.arquivada ? ' data-arquivada="1"' : ''} class="${notificada ? 'rf-notificada ' : ''}bg-surface-container-lowest rounded-lg p-4 shadow-sm relative overflow-hidden flex flex-col gap-2.5 group hover:shadow-md transition-all cursor-pointer" onclick="openModal(${jsArg(pautaId)})">
         <div class="absolute left-0 top-0 bottom-0 w-1.5 ${borderClass}"></div>
+        <span class="rf-sel-marca" aria-hidden="true"><span class="material-symbols-outlined">check</span></span>
 
         <div class="flex items-center justify-between pl-2 gap-2 flex-wrap">
           <div class="flex items-center gap-1.5 flex-wrap">
@@ -543,6 +723,7 @@ function renderCards(list) {
             </span>`}
             <span class="${dtInfo.badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">${escapeHtml(dtInfo.label)}</span>
             ${typeof radarSeloEscopo === 'function' ? radarSeloEscopo(p) : ''}
+            ${chegadaBadge}
             ${archivedBadge}
           </div>
           <span class="text-on-surface-variant font-label-sm text-label-sm font-semibold truncate max-w-[140px]">${escapeHtml(p.fonte_principal)}</span>
@@ -580,10 +761,6 @@ function renderCards(list) {
         </div>
       </article>
     `;
-  }).join('') + (restantes ? `
-    <div class="col-span-full flex justify-center py-2">
-      <button onclick="mostrarMaisPautas()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold" type="button">Mostrar mais ${Math.min(restantes, CARDS_POR_VEZ)} de ${restantes}</button>
-    </div>` : '');
 }
 
 /*

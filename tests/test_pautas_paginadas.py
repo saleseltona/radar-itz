@@ -45,6 +45,20 @@ class TestPautasPaginadas(unittest.TestCase):
         for campo in ("id_pauta", "titulo_jornalistico", "resumo_3_linhas", "url_original", "evidencias_verificadas"):
             self.assertIn(campo, dados[0])
 
+    def test_campos_painel_traz_chegou_em_em_utc(self) -> None:
+        dados = self._json("/api/pautas?campos=painel")
+        self.assertRegex(dados[0]["chegou_em"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    def test_chegou_em_utc_converte_hora_do_servidor(self) -> None:
+        from datetime import datetime, timezone
+        from src.rotas.pautas import chegou_em_utc
+        local = datetime(2026, 12, 4, 13, 18, 5)
+        esperado = local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.assertEqual(chegou_em_utc("2026-12-04T13:18:05"), esperado)
+        self.assertEqual(chegou_em_utc("2026-12-04T13:18:05+00:00"), "2026-12-04T13:18:05Z")
+        self.assertEqual(chegou_em_utc(""), "")
+        self.assertEqual(chegou_em_utc("ontem"), "")
+
     def test_limite_devolve_envelope(self) -> None:
         dados = self._json("/api/pautas?limite=3&pagina=3")
         self.assertEqual((dados["total"], dados["pagina"], dados["total_paginas"]), (7, 3, 3))

@@ -133,6 +133,19 @@ class TestNotificacao(unittest.TestCase):
         self.assertIn("• A", p["body"])
         self.assertEqual(web_push.montar_notificacao("varredura", {"pautas_novas": 1})["title"], "1 pauta nova no Radar")
 
+    def test_link_leva_ids_das_pautas_novas(self) -> None:
+        p = web_push.montar_notificacao(
+            "varredura", {"pautas_novas": 2, "pautas_novas_ids": ["PAUTA-IMP-202612-0671", "PAUTA-IMP-202612-0672"]}
+        )
+        self.assertEqual(p["url"], "/?aba=feed&novas=PAUTA-IMP-202612-0671,PAUTA-IMP-202612-0672#pautas")
+        # Sem ids (resultado antigo) abre a aba Feed mesmo assim.
+        self.assertEqual(web_push.montar_notificacao("varredura", {"pautas_novas": 1})["url"], "/?aba=feed#pautas")
+        # Ids estranhos ficam de fora e o link tem no máximo 20.
+        url = web_push.url_pautas_novas(["ok-1", "x&y=1", "<b>", "ok-1"] + [f"P-{i}" for i in range(40)])
+        self.assertTrue(url.startswith("/?aba=feed&novas=ok-1,P-0,"))
+        self.assertNotIn("&y", url.split("novas=")[1])
+        self.assertEqual(len(url.split("novas=")[1].split("#")[0].split(",")), 20)
+
     def test_pncp_so_no_incremental(self) -> None:
         amostra = [{"fornecedor_nome": "Construtora X", "valor_global": 1234567.8}]
         self.assertIsNone(web_push.montar_notificacao("pncp", {"inseridos": 900, "modo": "carga_completa", "novos_amostra": amostra}))

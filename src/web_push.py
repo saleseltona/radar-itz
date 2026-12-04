@@ -21,6 +21,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import struct
 import threading
 import time
@@ -379,6 +380,28 @@ def _cortar(texto: Any, n: int) -> str:
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 
+MAX_IDS_NO_LINK = 20
+_ID_PAUTA_SEGURO = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def url_pautas_novas(ids: Any) -> str:
+    """Link da notificação de pautas: abre a aba Feed com as pautas novas no topo e destacadas.
+
+    Só entram ids no formato do Radar (letras, números, hífen), no máximo MAX_IDS_NO_LINK, para o
+    aviso caber no limite de ~4 KB do Web Push.
+    """
+    limpos: List[str] = []
+    for i in ids or []:
+        t = str(i or "").strip()
+        if _ID_PAUTA_SEGURO.match(t) and t not in limpos:
+            limpos.append(t)
+        if len(limpos) >= MAX_IDS_NO_LINK:
+            break
+    if not limpos:
+        return "/?aba=feed#pautas"
+    return "/?aba=feed&novas=" + ",".join(limpos) + "#pautas"
+
+
 def montar_notificacao(tarefa: str, resultado: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Payload da notificação para o resultado de uma tarefa, ou None se não há nada novo."""
     if not isinstance(resultado, dict) or resultado.get("erro"):
@@ -390,7 +413,7 @@ def montar_notificacao(tarefa: str, resultado: Dict[str, Any]) -> Optional[Dict[
         titulos = [_cortar(t, 90) for t in (resultado.get("pautas_novas_titulos") or []) if t][:3]
         titulo = "1 pauta nova no Radar" if n == 1 else f"{n} pautas novas no Radar"
         corpo = "\n".join(f"• {t}" for t in titulos) or "Abra o painel para ver."
-        return {"title": titulo, "body": corpo, "url": "/#pautas", "tag": "radar-pautas"}
+        return {"title": titulo, "body": corpo, "url": url_pautas_novas(resultado.get("pautas_novas_ids")), "tag": "radar-pautas"}
     if tarefa == "pncp":
         n = int(resultado.get("inseridos") or 0)
         # Carga histórica (modo "carga") não avisa: só contratos que chegaram no incremental.

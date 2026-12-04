@@ -7,7 +7,7 @@
   <title>Radar de Pautas de Imperatriz (MA) | Inteligência Editorial &amp; PNCP</title>
   <link rel="manifest" href="/manifest.webmanifest"/>
   <link rel="stylesheet" href="/static/radar_transp_mobile.css?v=3"/>
-  <link rel="stylesheet" href="/static/radar_feed.css?v=3"/>
+  <link rel="stylesheet" href="/static/radar_feed.css?v=4"/>
   <link rel="stylesheet" href="/static/radar_cascata.css?v=3"/>
   <link rel="stylesheet" href="/static/radar_mobile.css?v=2"/>
   <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
@@ -384,6 +384,10 @@
                   <h2 class="font-headline-md text-headline-md text-on-surface">Feed de Pautas</h2>
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
+                  <button id="btn-pautas-selecionar" onclick="alternarSelecao()" aria-pressed="false" class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-900 font-label-sm text-label-sm font-bold transition-colors" type="button" title="Marcar várias pautas e arquivar de uma vez">
+                    <span class="material-symbols-outlined text-[14px]">checklist</span>
+                    <span>Selecionar</span>
+                  </button>
                   <button id="btn-pautas-arquivar-tudo" onclick="abrirConfirmacaoArquivarTudo()" class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-900 font-label-sm text-label-sm font-bold transition-colors" type="button" title="Arquivar todas as pautas exibidas com os filtros atuais">
                     <span class="material-symbols-outlined text-[14px]">archive</span>
                     <span>Arquivar tudo</span>
@@ -1435,13 +1439,13 @@
   <script src="/static/radar_auto.js?v=2" defer></script>
   <script src="/static/radar_push.js?v=2" defer></script>
   <script src="/static/painel/painel_guardado.js?v=1"></script>
-  <script src="/static/painel/painel_nucleo.js?v=5"></script>
+  <script src="/static/painel/painel_nucleo.js?v=6"></script>
   <script src="/static/painel/painel_cascata.js?v=2"></script>
   <script src="/static/painel/painel_pncp.js?v=1"></script>
-  <script src="/static/painel/painel_acoes.js?v=4"></script>
+  <script src="/static/painel/painel_acoes.js?v=5"></script>
   <script src="/static/painel/painel_estatisticas.js?v=1"></script>
   <script src="/static/radar_transp_mobile.js?v=5" defer></script>
-  <script src="/static/radar_feed.js?v=2" defer></script>
+  <script src="/static/radar_feed.js?v=3" defer></script>
   <script src="/static/radar_mobile.js?v=2" defer></script>
 </body>
 </html>

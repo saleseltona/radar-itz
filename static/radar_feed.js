@@ -137,7 +137,7 @@
     }
 
     box.addEventListener('touchstart', function (e) {
-      if (!MQ.matches || e.touches.length !== 1) { return; }
+      if (!MQ.matches || e.touches.length !== 1 || document.body.classList.contains('rf-selecionando')) { return; }
       var a = e.target.closest('article[data-pauta-id]');
       if (!a || a.dataset.arquivada || e.target.closest('button, a')) { return; }
       card = a; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; modo = '';

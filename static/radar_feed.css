@@ -102,3 +102,94 @@ body.feed-only #sec-feed-col { grid-column: 1 / -1; }
 @media (prefers-reduced-motion: reduce) {
   #pautas-cards-container article.rf-saindo, #pautas-cards-container article.rf-voltando { transition: none; }
 }
+
+/* ---------- "Chegaram agora": pautas das últimas horas no topo do feed (todas as abas) ---------- */
+.rf-novas {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 10px; border-radius: 16px; background: #fdf1ea; border: 1px solid #f3c9b3;
+}
+.rf-novas-cab {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 4px 0;
+  color: #8a2c0b; font: 600 13px/1.3 "Geist", system-ui, sans-serif;
+}
+.rf-novas-cab .material-symbols-outlined { font-size: 18px; }
+.rf-novas-cab strong { font-weight: 700; font-size: 14px; }
+.rf-novas-n {
+  min-width: 22px; padding: 1px 7px; border-radius: 99px; text-align: center;
+  background: #c43d10; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.rf-novas-dica { order: 3; flex-basis: 100%; padding-left: 24px; color: #9a5a3f; font-weight: 500; font-size: 12px; }
+.rf-novas-visto {
+  margin-left: auto; min-height: 32px; padding: 0 12px; border: 1px solid #f3c9b3; border-radius: 99px;
+  background: #fff; color: #8a2c0b; font: 700 12px/1 "Geist", system-ui, sans-serif; cursor: pointer;
+}
+.rf-novas-buscando {
+  display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-radius: 12px;
+  background: #fff; color: #55575e; font: 500 13px/1.3 "Geist", system-ui, sans-serif;
+}
+.rf-novas-buscando .material-symbols-outlined { font-size: 18px; animation: rf-spin 900ms linear infinite; }
+.rf-novas-resto {
+  margin: 6px 4px 0; color: #6b6d73; font: 700 11px/1.2 "Geist", system-ui, sans-serif;
+  letter-spacing: .06em; text-transform: uppercase;
+}
+.rf-selo-chegou, .rf-selo-notif {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 99px;
+  font: 700 11px/1.3 "Geist", system-ui, sans-serif; white-space: nowrap;
+}
+.rf-selo-chegou { background: #fbe4d8; color: #8a2c0b; }
+.rf-selo-notif { background: #c43d10; color: #fff; }
+.rf-selo-notif .material-symbols-outlined { font-size: 13px; }
+#pautas-cards-container article.rf-notificada {
+  box-shadow: 0 0 0 2px #c43d10, 0 10px 24px -16px rgba(196, 61, 16, .55) !important;
+  animation: rf-pulso 1.4s ease-out 2;
+}
+@keyframes rf-pulso {
+  0% { box-shadow: 0 0 0 2px #c43d10, 0 0 0 0 rgba(196, 61, 16, .45); }
+  100% { box-shadow: 0 0 0 2px #c43d10, 0 0 0 12px rgba(196, 61, 16, 0); }
+}
+
+/* ---------- Selecionar várias pautas para arquivar (todas as abas) ---------- */
+.rf-sel-marca { display: none; }
+body.rf-selecionando #pautas-cards-container article[data-pauta-id]:not([data-arquivada]) { padding-left: 52px; user-select: none; -webkit-user-select: none; }
+body.rf-selecionando #pautas-cards-container article[data-pauta-id]:not([data-arquivada]) .rf-sel-marca {
+  display: flex; align-items: center; justify-content: center;
+  position: absolute; left: 14px; top: 50%; width: 26px; height: 26px; margin-top: -13px; z-index: 2;
+  border-radius: 99px; border: 2px solid #8a8c92; background: #fff; color: transparent;
+}
+body.rf-selecionando #pautas-cards-container article.rf-sel[data-pauta-id]:not([data-arquivada]) .rf-sel-marca { background: #c43d10; border-color: #c43d10; color: #fff; }
+body.rf-selecionando #pautas-cards-container article.rf-sel { box-shadow: 0 0 0 2px #c43d10 !important; background: #fff8f4; }
+body.rf-selecionando #pautas-cards-container article button { pointer-events: none; opacity: .45; }
+.rf-sel-marca .material-symbols-outlined { font-size: 18px; font-weight: 700; }
+
+.rf-sel-barra {
+  position: fixed; left: 50%; bottom: 20px; z-index: 70; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; width: min(560px, calc(100% - 32px));
+  padding: 10px 10px 10px 16px; border-radius: 18px; background: #17181b; color: #fff;
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .5);
+  font: 600 14px/1.2 "Geist", system-ui, sans-serif;
+}
+.rf-sel-barra[hidden] { display: none; }
+.rf-sel-barra .rf-sel-n { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rf-sel-barra button {
+  min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; cursor: pointer;
+  font: 700 14px/1 "Geist", system-ui, sans-serif; white-space: nowrap;
+}
+.rf-sel-barra [data-sel="todas"], .rf-sel-barra [data-sel="sair"] { background: rgba(255, 255, 255, .12); color: #fff; }
+.rf-sel-barra [data-sel="arquivar"] { background: #f59e0b; color: #1c1917; display: inline-flex; align-items: center; gap: 6px; }
+.rf-sel-barra [data-sel="arquivar"]:disabled { opacity: .45; cursor: default; }
+.rf-sel-barra [data-sel="arquivar"] .material-symbols-outlined { font-size: 18px; }
+.rf-sel-barra [data-sel="sair"] { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.rf-sel-barra [data-sel="sair"] .material-symbols-outlined { font-size: 22px; }
+@media (max-width: 768px) {
+  /* No celular a barra ocupa o lugar da navegação inferior enquanto seleciona. */
+  .rf-sel-barra {
+    left: 0; right: 0; bottom: 0; transform: none; width: auto; border-radius: 18px 18px 0 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 16px; gap: 6px;
+  }
+  .rf-sel-barra button { padding: 0 12px; }
+  body.rf-selecionando main { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pautas-cards-container article.rf-notificada { animation: none; }
+  .rf-novas-buscando .material-symbols-outlined { animation: none; }
+}
