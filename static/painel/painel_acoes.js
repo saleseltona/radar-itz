@@ -15,9 +15,12 @@ function pautaIdDe(p) { return String((p && (p.id_pauta || p.id)) || ''); }
 function ordenarPautasLocal() {
   const dataDe = p => String(p.data_publicacao || String(p.data_hora_coleta || '').slice(0, 10));
   const scoreDe = p => Number(p.pontuacao_editorial ?? p.score_relevancia ?? 0);
+  const relDe = p => Number((p.triagem && p.triagem.relevancia) ?? 0);
   pautasData.sort((a, b) => currentSortOrder === 'score'
     ? (scoreDe(b) - scoreDe(a)) || dataDe(b).localeCompare(dataDe(a))
-    : dataDe(b).localeCompare(dataDe(a)) || (scoreDe(b) - scoreDe(a)));
+    : currentSortOrder === 'relevancia'
+      ? (relDe(b) - relDe(a)) || dataDe(b).localeCompare(dataDe(a))
+      : dataDe(b).localeCompare(dataDe(a)) || (scoreDe(b) - scoreDe(a)));
 }
 
 function atualizarFeedLocal() {
@@ -751,7 +754,7 @@ function openModal(id) {
   document.getElementById('modal-fonte').innerText = p.fonte_principal || '';
   document.getElementById('modal-nivel').innerText = p.nivel_verificacao || '';
   document.getElementById('modal-data-pub').innerText = p.data_publicacao || 'Não informada';
-  document.getElementById('modal-data-fato').innerText = p.data_acontecimento || p.data_fato || 'Recente';
+  document.getElementById('modal-data-fato').innerText = radarDataFatoTexto(p);
   document.getElementById('modal-locais').innerText = p.bairros_locais_instituicoes || 'Imperatriz, MA';
   document.getElementById('modal-contraditorio').innerText = p.informacoes_pendentes || p.proxima_acao_recomendada || p.status_contraditorio || 'Exige contato formal com o órgão competente.';
   document.getElementById('modal-angulo').innerText = p.angulo_jornalistico || p.pauta_sugerida || 'Pauta prioritária para cobertura local.';
@@ -791,6 +794,7 @@ function openModal(id) {
 
   document.getElementById('modal-categoria').innerText = p.categoria || '';
   document.getElementById('modal-score').innerText = `Score: ${p.pontuacao_editorial ?? p.score_relevancia ?? 0}/100`;
+  radarPreencherTriagemModal(p, prioBadge);
 
   document.getElementById('stitch-modal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
@@ -917,4 +921,60 @@ function setActiveNavButton(btnEl) {
     b.className = 'nav-item flex items-center justify-between px-3 py-2.5 rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left';
   });
   btnEl.className = 'nav-item active-nav flex items-center justify-between px-3 py-2.5 rounded-xl transition-all bg-primary-container text-on-primary font-bold shadow-sm text-left';
+}
+
+// ---------------------------
+// Triagem no dossiê: os três eixos, o que falta confirmar e por quê (src/triagem.py).
+// A nota antiga continua visível, discreta, para comparação.
+// ---------------------------
+function radarDataFatoTexto(p) {
+  const t = p.triagem;
+  if (t && t.data_fato) {
+    return formatarDataCurta(t.data_fato) + (t.data_fato_trecho ? ` (no texto: "${t.data_fato_trecho}")` : '');
+  }
+  if (t) return 'Não aparece no texto';
+  return p.data_acontecimento || p.data_fato || 'Recente';
+}
+
+function formatarDataCurta(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
+}
+
+function radarPreencherTriagemModal(p, prioBadge) {
+  const selos = document.getElementById('modal-triagem-selos');
+  const box = document.getElementById('modal-triagem');
+  const scoreEl = document.getElementById('modal-score');
+  const t = p.triagem;
+  if (!selos || !box) return;
+  if (!t) {
+    selos.innerHTML = '';
+    box.hidden = true;
+    if (prioBadge) prioBadge.hidden = false;
+    return;
+  }
+  selos.innerHTML = radarSelosTriagem(p, { completo: true });
+  if (prioBadge) prioBadge.hidden = true;
+  if (scoreEl) {
+    scoreEl.className = 'text-xs text-on-surface-variant font-medium';
+    scoreEl.innerText = `Nota antiga: ${p.prioridade || ''} ${p.pontuacao_editorial ?? 0}/100`;
+  }
+  const falta = Array.isArray(t.falta_confirmar) ? t.falta_confirmar : [];
+  const motivos = Array.isArray(t.motivos) ? t.motivos : [];
+  box.innerHTML = `
+    <div>
+      <h4>O que falta confirmar</h4>
+      ${falta.length
+        ? `<ul>${falta.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul>`
+        : '<p class="rt-ok">Nada pendente pelos critérios automáticos. Confira mesmo assim antes de publicar.</p>'}
+    </div>
+    <div class="rt-linha">
+      <span><strong>Tema:</strong> ${escapeHtml(t.tema_rotulo || '')}</span>
+      <span><strong>Fonte:</strong> ${escapeHtml(t.tipo_fonte_rotulo || '')}</span>
+      <span><strong>Relevância:</strong> ${escapeHtml(String(t.relevancia ?? ''))}/100</span>
+      <span><strong>Urgência:</strong> ${escapeHtml(t.urgencia_rotulo || '')}</span>
+    </div>
+    ${motivos.length ? `<div class="rt-linha"><span><strong>Por quê:</strong> ${escapeHtml(motivos.join('; '))}</span></div>` : ''}
+  `;
+  box.hidden = false;
 }

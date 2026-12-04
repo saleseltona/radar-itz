@@ -14,6 +14,7 @@ from src.feed_cascata import montar_feed
 from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
+from src.triagem import classificar as classificar_triagem, hoje_imperatriz, ordenar_por_relevancia
 
 from src.rotas.comum import (
     CAMPOS_FORA_DO_PAINEL,
@@ -44,12 +45,13 @@ ROTAS_POST = {
 
 class RotasPautas:
     def _get_pautas(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
-        """Listar pautas (suporta ?sort=recentes|score, ?dias=N, ?arquivadas=hide|only|all)"""
+        """Listar pautas (suporta ?sort=recentes|score|relevancia, ?dias=N, ?arquivadas=hide|only|all)"""
         sort_mode = query.get("sort", ["recentes"])[0]
         dias_str = query.get("dias", ["0"])[0]
         arq_mode = query.get("arquivadas", ["hide"])[0].strip().lower()
+        por_relevancia = sort_mode == "relevancia"
         pautas = db.get_all_pautas(
-            order_by=sort_mode,
+            order_by="recentes" if por_relevancia else sort_mode,
             incluir_arquivadas=(arq_mode == "all"),
             somente_arquivadas=(arq_mode == "only"),
         )
@@ -69,6 +71,12 @@ class RotasPautas:
                 except ValueError:
                     pass
             pautas = filtradas
+        # Triagem em três eixos (relevância, urgência, verificação), calculada na leitura: não grava
+        # nada e não muda a nota antiga. Ver src/triagem.py.
+        hoje = hoje_imperatriz()
+        pautas = [dict(p, triagem=classificar_triagem(p, hoje)) for p in pautas]
+        if por_relevancia:
+            pautas = ordenar_por_relevancia(pautas)
         if query.get("campos", [""])[0].strip().lower() == "painel":
             pautas = [{k: v for k, v in p.items() if k not in CAMPOS_FORA_DO_PAINEL} for p in pautas]
             # Selo de escopo: pautas antigas, gravadas antes da cascata, são classificadas na hora.
