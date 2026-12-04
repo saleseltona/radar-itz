@@ -22,18 +22,26 @@ const GEO_CHIPS = [
   { id: 'todas', rotulo: 'Todas', niveis: null },
 ];
 
-async function carregarCascata() {
+async function buscarCascata() {
   try {
     const res = await pncpFetch('/api/pautas/cascata');
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    cascataData = await res.json();
+    return await res.json();
   } catch (err) {
     console.warn('Feed em cascata indisponível; exibindo todas as pautas.', err);
-    cascataData = null;
+    return null;
   }
+}
+
+function aplicarCascata(dados) {
+  cascataData = dados || null;
   cascataPorId = {};
   ((cascataData && cascataData.itens) || []).forEach(i => { cascataPorId[i.id_pauta] = i; });
   renderGeoBarra();
+}
+
+async function carregarCascata() {
+  aplicarCascata(await buscarCascata());
 }
 
 function geoModoAtivo() {

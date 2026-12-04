@@ -51,6 +51,8 @@ function moverPautasLocal(ids, arquivar, conhecidas = []) {
   }
   archivedPautasCount = Math.max(0, archivedPautasCount + (arquivar ? 1 : -1) * movidas.length);
   atualizarFeedLocal();
+  // O feed guardado no aparelho acompanha: arquivada sai, restaurada volta.
+  if (typeof feedGuardadoAtualizarPautas === 'function') feedGuardadoAtualizarPautas(pautasData);
   return movidas;
 }
 

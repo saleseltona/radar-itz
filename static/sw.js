@@ -5,10 +5,15 @@
  * - páginas (/ e /dashboard) e arquivos de /static/ (inclui o Tailwind compilado): rede primeiro; o cache só
  *   entra quando não há conexão, então com internet o painel mostra sempre o servidor;
  * - fontes do Google (CDN): usa o que já foi baixado e renova em segundo plano.
- * As respostas da API não passam por aqui: o último carregamento da aba
+ * - quando chega a notificação de pautas novas, baixa o feed e guarda (radar-feed-v1), para o
+ *   app abrir já com elas, mesmo antes de o servidor responder.
+ * As demais respostas da API não passam por aqui: o último carregamento da aba
  * Transparência fica no próprio aparelho (radar_transp_mobile.js), com "dados de [data/hora]".
  */
-var CACHE = 'radar-shell-v8';
+var CACHE = 'radar-shell-v9';
+// Feed guardado (mesmo formato de static/painel/painel_guardado.js).
+var FEED_CACHE = 'radar-feed-v1';
+var FEED_CHAVE = '/__radar/feed-guardado';
 var CDN = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 self.addEventListener('install', function () { self.skipWaiting(); });
@@ -59,6 +64,26 @@ self.addEventListener('fetch', function (event) {
   }
 });
 
+function json(url) {
+  return fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+    if (!r.ok) { throw new Error('HTTP ' + r.status); }
+    return r.json();
+  });
+}
+
+function renovarFeedGuardado() {
+  return Promise.all([
+    json('/api/pautas?sort=recentes&campos=painel'),
+    json('/api/stats').catch(function () { return null; }),
+    json('/api/pautas/cascata').catch(function () { return null; })
+  ]).then(function (r) {
+    var dados = { pautas: r[0], stats: r[1], cascata: r[2], salvo_em: new Date().toISOString() };
+    return caches.open(FEED_CACHE).then(function (c) {
+      return c.put(FEED_CHAVE, new Response(JSON.stringify(dados), { headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
+    });
+  }).catch(function () { /* sem rede agora: o app busca ao abrir */ });
+}
+
 self.addEventListener('push', function (event) {
   var dados = {};
   try { dados = event.data ? event.data.json() : {}; } catch (e) { dados = { body: event.data ? event.data.text() : '' }; }
@@ -71,7 +96,9 @@ self.addEventListener('push', function (event) {
     renotify: true,
     data: { url: dados.url || '/' }
   };
-  event.waitUntil(self.registration.showNotification(titulo, opcoes));
+  var tarefas = [self.registration.showNotification(titulo, opcoes)];
+  if ((dados.tag || '') === 'radar-pautas') { tarefas.push(renovarFeedGuardado()); }
+  event.waitUntil(Promise.all(tarefas));
 });
 
 self.addEventListener('notificationclick', function (event) {

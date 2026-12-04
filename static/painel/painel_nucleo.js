@@ -114,7 +114,55 @@ async function loadAllData() {
   renderKeywords();
 }
 
+// Feed guardado no aparelho (painel_guardado.js): na primeira carga a tela aparece na hora com o
+// último feed conhecido; o servidor responde depois e substitui. Só sai do feed o que foi arquivado.
+let feedJaMostrado = false;
+
+function aplicarPautasEStats(pautas, stats, arquivadas) {
+  pautasData = Array.isArray(pautas) ? pautas : [];
+  archivedPautasData = Array.isArray(arquivadas) ? arquivadas : [];
+  if (typeof renderGeoBarra === 'function') renderGeoBarra();
+  if (stats) updateHeroAndSidebarStats(stats);
+
+  const arqBanner = document.getElementById('pautas-archived-banner');
+  if (arqBanner) arqBanner.classList.toggle('hidden', !showingArchivedPautas);
+
+  // Se filtro inicial 7 dias não tiver itens recentes, ajusta automaticamente para Arquivo (0) com aviso claro
+  const geoAtivo = typeof geoModoAtivo === 'function' && geoModoAtivo();
+  if (!showingArchivedPautas && currentTimeDays > 0 && !geoAtivo) {
+    const hasRecent = pautasData.some(p => parsePautaDate(p).days <= currentTimeDays);
+    const fallbackEl = document.getElementById('temporal-fallback-banner');
+    if (!hasRecent && pautasData.length > 0) {
+      currentTimeDays = 0;
+      syncTimeButtons();
+      if (fallbackEl) {
+        document.getElementById('temporal-fallback-text').innerText =
+          'Sem matérias nos últimos 7 dias no cache atual; exibindo histórico completo. Clique em "Buscar Recentes" para varrer feeds ao vivo.';
+        fallbackEl.classList.remove('hidden');
+      }
+    } else if (fallbackEl) {
+      fallbackEl.classList.add('hidden');
+    }
+  }
+
+  renderCapaPrincipal();
+  updateCategoryCounts();
+  filterPautas();
+  renderNotifications();
+}
+
+async function mostrarFeedGuardado() {
+  if (feedJaMostrado || showingArchivedPautas || typeof feedGuardadoLer !== 'function') return false;
+  const g = await feedGuardadoLer();
+  if (!g || !Array.isArray(g.pautas) || !g.pautas.length || feedJaMostrado) return false;
+  if (typeof aplicarCascata === 'function') aplicarCascata(g.cascata || null);
+  aplicarPautasEStats(g.pautas, g.stats, []);
+  feedJaMostrado = true;
+  return true;
+}
+
 async function loadPautasAndStats() {
+  const guardadoNaTela = await mostrarFeedGuardado();
   try {
     const reqs = [
       pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&campos=painel`),
@@ -124,42 +172,26 @@ async function loadPautasAndStats() {
       reqs.push(pncpFetch(`/api/pautas?sort=${encodeURIComponent(currentSortOrder)}&arquivadas=only&campos=painel`));
     }
     // Feed em cascata geográfica (painel_cascata.js) carrega junto; falha nele não derruba o feed.
-    const cascataPronta = typeof carregarCascata === 'function' ? carregarCascata() : Promise.resolve();
+    const cascataPronta = typeof buscarCascata === 'function' ? buscarCascata() : Promise.resolve(null);
     const [resPautas, resStats, resArq] = await Promise.all(reqs);
-    await cascataPronta;
-    pautasData = await resPautas.json();
-    archivedPautasData = resArq ? await resArq.json() : [];
-    if (typeof renderGeoBarra === 'function') renderGeoBarra();
+    if (!resPautas.ok) throw new Error('HTTP ' + resPautas.status);
+    const pautas = await resPautas.json();
+    const arquivadas = resArq ? await resArq.json() : [];
     const stats = resStats.ok ? await resStats.json() : null;
-    if (stats) updateHeroAndSidebarStats(stats);
-
-    const arqBanner = document.getElementById('pautas-archived-banner');
-    if (arqBanner) arqBanner.classList.toggle('hidden', !showingArchivedPautas);
-
-    // Se filtro inicial 7 dias não tiver itens recentes, ajusta automaticamente para Arquivo (0) com aviso claro
-    const geoAtivo = typeof geoModoAtivo === 'function' && geoModoAtivo();
-    if (!showingArchivedPautas && currentTimeDays > 0 && !geoAtivo) {
-      const hasRecent = pautasData.some(p => parsePautaDate(p).days <= currentTimeDays);
-      const fallbackEl = document.getElementById('temporal-fallback-banner');
-      if (!hasRecent && pautasData.length > 0) {
-        currentTimeDays = 0;
-        syncTimeButtons();
-        if (fallbackEl) {
-          document.getElementById('temporal-fallback-text').innerText =
-            'Sem matérias nos últimos 7 dias no cache atual; exibindo histórico completo. Clique em "Buscar Recentes" para varrer feeds ao vivo.';
-          fallbackEl.classList.remove('hidden');
-        }
-      } else if (fallbackEl) {
-        fallbackEl.classList.add('hidden');
-      }
+    const cascata = await cascataPronta;
+    if (typeof aplicarCascata === 'function') aplicarCascata(cascata);
+    aplicarPautasEStats(pautas, stats, arquivadas);
+    feedJaMostrado = true;
+    if (!showingArchivedPautas && typeof feedGuardadoSalvar === 'function') {
+      feedGuardadoSalvar({ pautas, stats, cascata });
     }
-
-    renderCapaPrincipal();
-    updateCategoryCounts();
-    filterPautas();
-    renderNotifications();
   } catch (err) {
     console.error('Erro ao carregar pautas:', err);
+    if (guardadoNaTela || (feedJaMostrado && pautasData.length)) {
+      // Sem servidor agora: o feed guardado continua na tela.
+      if (typeof showPncpToast === 'function') showPncpToast('Sem conexão com o servidor; mostrando o feed guardado.', true);
+      return;
+    }
     const container = document.getElementById('pautas-cards-container');
     if (container) {
       container.innerHTML = '<div class="p-6 text-center text-error bg-surface-container-lowest rounded-lg">Erro ao carregar pautas do servidor.</div>';
