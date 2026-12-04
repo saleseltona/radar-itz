@@ -1317,24 +1317,35 @@
     return '/api/transparencia/export/csv?' + p.toString();
   }
 
-  // ---- Sino de alertas: mesma lista do painel + botão de avisos do aparelho
-  function abrirAlertas() {
+  // ---- Sino de alertas: mesma lista do painel + botão de avisos do aparelho.
+  // Também é usado no Feed, Painel e PNCP no celular (radar_mobile.js chama window.radarAlertas.abrir).
+  function abrirAlertas(opts) {
     if (typeof window.renderNotifications === 'function') { try { window.renderNotifications(); } catch (e) { /* lista opcional */ } }
     var lista = $('notifications-list');
-    var push = $('radar-push-btn');
-    var html = '<div class="mt-card" style="padding:8px">' + (lista && lista.innerHTML.trim() ? lista.innerHTML : '<p class="mt-note" style="padding:12px">Sem alertas urgentes nos últimos 3 dias.</p>') + '</div>';
+    // A linha do sino (radar_push.js) tem o texto completo ("Ativar avisos neste aparelho");
+    // o botão do topo fica como reserva. Lê ícone e texto separados: textContent juntava os dois.
+    var push = $('radar-push-linha') || $('radar-push-btn');
+    var html = '<p class="mt-note" style="margin:0">Emergências e pautas dos últimos 3 dias. Toque numa pauta para abrir o dossiê.</p>' +
+      '<div class="mt-card" style="padding:8px">' + (lista && lista.innerHTML.trim() ? lista.innerHTML : '<p class="mt-note" style="padding:12px">Sem alertas urgentes nos últimos 3 dias.</p>') + '</div>';
     if (push) {
-      html += '<button type="button" class="mt-btn block" data-m="push">' + ic('notifications_active') + esc(push.textContent.trim() || 'Avisos no aparelho') + '</button>';
+      var partes = push.querySelectorAll('span');
+      var icone = partes.length > 1 ? partes[0].textContent.trim() : 'notifications_active';
+      var texto = (partes.length > 1 ? partes[partes.length - 1].textContent : push.textContent).trim() || 'Avisos no aparelho';
+      html += '<button type="button" class="mt-btn block" data-m="push">' + ic(icone) + esc(texto) + '</button>';
     }
     var layer = abrirSheet('Alertas', html);
+    // O Feed, o Painel e o PNCP não têm tema escuro: lá o sheet abre sempre claro.
+    if (opts && opts.tema) { layer.dataset.theme = opts.tema; }
     layer.querySelector('.mt-sheet-body').addEventListener('click', function (e) {
-      if (e.target.closest('[data-m="push"]')) { var pb = $('radar-push-btn'); if (pb) { pb.click(); } return; }
+      if (e.target.closest('[data-m="push"]')) { var pb = $('radar-push-linha') || $('radar-push-btn'); if (pb) { pb.click(); } return; }
       // Itens da lista abrem o dossiê da pauta (modal do painel): fecha o sheet antes.
       if (e.target.closest('button[onclick]')) { fecharTudo(); }
     }, true);
     var dot = $('mt-bell-dot');
     if (dot) { dot.hidden = true; }
+    return layer;
   }
+  window.radarAlertas = { abrir: abrirAlertas };
   function espelharSino() {
     var src = $('notif-dot');
     var dot = $('mt-bell-dot');

@@ -47,7 +47,6 @@
   body.rm-on main h3.font-headline-lg { font-size: 24px; line-height: 28px; }
   body.rm-on #view-pncp-stats h2 { font-size: 28px; line-height: 32px; }
   body.rm-on main h3.font-headline-md { font-size: 20px; line-height: 25px; }
-  body.rm-on main select { min-height: 36px; }
   /* 16px evita o zoom automático do iPhone ao tocar na busca */
   body.rm-on #stitch-search-input { font-size: 16px; }
 
@@ -111,6 +110,21 @@
   body.rm-on #pncp-modal-tbody > tr > td:nth-child(6) > * { justify-content: flex-start; }
   body.rm-on #pncp-modal-tbody > tr > td:last-child { text-align: left; white-space: normal; }
 
+  /* ---------- Áreas de toque de pelo menos 44 px (Feed, Painel, PNCP, janelas e menu) ----------
+     Só aumenta a altura mínima; cores, fontes e formas continuam as mesmas. */
+  body.rm-on #btn-notifications { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  body.rm-on :is(main, #stitch-modal, #pncp-modal, #fontes-modal, #pendencias-modal, #pncp-edit-modal) :is(button, select, input[type="text"], input[type="search"], input[type="number"]),
+  body.rm-on #app-sidebar button { min-height: 44px; }
+  body.rm-on :is(main, #stitch-modal, #pncp-modal, #fontes-modal, #pendencias-modal, #pncp-edit-modal) a:is(.rounded-full, .rounded-xl, .rounded-lg) {
+    min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  }
+  /* Botões só de ícone (fechar, editar, abrir): 44 x 44 */
+  body.rm-on :is(main, #stitch-modal, #pncp-modal, #fontes-modal, #pendencias-modal, #pncp-edit-modal, #app-sidebar) button:has(> .material-symbols-outlined:only-child) { min-width: 44px; }
+  /* Botões de texto sublinhado ("Buscar novas") e chips com bordas encostadas */
+  body.rm-on #geo-fallback-banner button, body.rm-on #temporal-fallback-banner button { display: inline-flex; align-items: center; padding: 0 6px; }
+  body.rm-on #time-filter-bar, body.rm-on #filter-buttons-bar { gap: 6px; }
+  body.rm-on #time-filter-bar .time-btn { min-width: 44px; }
+
   /* ---------- Janelas (dossiê, contratos, fontes, edição) em tela cheia, como folha de baixo ---------- */
   body.rm-on #stitch-modal, body.rm-on #pncp-modal, body.rm-on #fontes-modal,
   body.rm-on #pendencias-modal, body.rm-on #pncp-edit-modal {
@@ -129,9 +143,9 @@
   body.rm-on #pncp-modal .grid.grid-cols-1 { grid-template-columns: 1fr 1fr; }
   body.rm-on #pncp-modal .grid.grid-cols-1 > * { min-width: 0; width: 100%; }
   body.rm-on #pncp-modal-search { grid-column: 1 / -1; }
-  body.rm-on #pncp-modal input, body.rm-on #pncp-modal select { height: 40px; font-size: 16px; }
+  body.rm-on #pncp-modal input, body.rm-on #pncp-modal select { height: 44px; font-size: 16px; }
   body.rm-on #pncp-modal select { font-size: 14px; }
-  body.rm-on #pncp-modal > div > div:last-child button { min-height: 36px; padding-left: 16px; padding-right: 16px; }
+  body.rm-on #pncp-modal > div > div:last-child button { min-height: 44px; padding-left: 16px; padding-right: 16px; }
 }
 
 /* Celulares estreitos (iPhone SE, Androids de 360px): números dos cartões sem quebrar a linha */

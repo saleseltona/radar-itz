@@ -157,8 +157,26 @@
     }
   }
 
+  // ---- Sino: no celular abre o mesmo painel "Alertas" que sobe de baixo na Transparência
+  // (radar_transp_mobile.js, window.radarAlertas). A lista e as ações são as mesmas do
+  // dropdown do desktop (renderNotifications e a linha de avisos do radar_push.js).
+  function ligarSino() {
+    var original = window.toggleNotificationsDropdown;
+    if (typeof original !== 'function') { return; }
+    window.toggleNotificationsDropdown = function (forcar) {
+      var sheet = window.radarAlertas && window.radarAlertas.abrir;
+      if (forcar !== false && document.body.classList.contains('rm-on') && typeof sheet === 'function') {
+        original(false); // garante o dropdown fechado
+        sheet({ tema: 'light' });
+        return;
+      }
+      return original.apply(this, arguments);
+    };
+  }
+
   function iniciar() {
     montarNav();
+    ligarSino();
     marcarTabelas();
     // Envolve a troca de aba (já envolvida pela Transparência) para manter a barra em dia.
     var trocarOriginal = window.switchMainView;
