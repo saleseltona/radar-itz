@@ -10,7 +10,7 @@
  * As demais respostas da API não passam por aqui: o último carregamento da aba
  * Transparência fica no próprio aparelho (radar_transp_mobile.js), com "dados de [data/hora]".
  */
-var CACHE = 'radar-shell-v9';
+var CACHE = 'radar-shell-v10';
 // Feed guardado (mesmo formato de static/painel/painel_guardado.js).
 var FEED_CACHE = 'radar-feed-v1';
 var FEED_CHAVE = '/__radar/feed-guardado';
