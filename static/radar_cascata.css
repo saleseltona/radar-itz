@@ -77,3 +77,32 @@
   .rc-aviso button { font-size: 12px; margin-left: 26px; }
   .rc-selo { max-width: 100%; }
 }
+
+/* Triagem em três eixos (src/triagem.py): relevância, urgência e verificação. */
+.rt-selos { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rt-rel-alta { --rc-cor: #c43d10; }
+.rt-rel-media { --rc-cor: #8a5a00; }
+.rt-rel-baixa { --rc-cor: #6b6e76; }
+.rt-urg-critica { --rc-cor: #b3261e; }
+.rt-urg-critica::before { animation: rt-pulso 1.4s ease-in-out infinite; }
+.rt-urg-hoje { --rc-cor: #c43d10; }
+.rt-urg-semana { --rc-cor: #8a5a00; }
+.rt-urg-sem_prazo { --rc-cor: #6b6e76; }
+.rt-ver-pista { --rc-cor: #8a5a00; border-style: dashed !important; }
+.rt-ver-veiculo { --rc-cor: #2f5d8a; }
+.rt-ver-oficial { --rc-cor: #1f6b45; }
+.rt-ver-confirmada { --rc-cor: #1f6b45; }
+.rt-ver-confirmada::before { border-radius: 2px; }
+@keyframes rt-pulso { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rt-urg-critica::before { animation: none; } }
+
+.rt-box {
+  display: grid; gap: 10px; padding: 12px; border-radius: 12px;
+  background: #fbf3e6; border: 1px solid #f0d6b5; color: #3b2f22;
+  font: 500 13px/1.45 "Geist", system-ui, sans-serif;
+}
+.rt-box h4 { margin: 0; font: 700 11px/1.3 "Geist", system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #6b5a45; }
+.rt-box ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.rt-box li { margin: 2px 0; }
+.rt-box .rt-linha { display: flex; flex-wrap: wrap; gap: 4px 14px; color: #5b4c3b; font-size: 12px; }
+.rt-box .rt-ok { color: #1f6b45; font-weight: 600; }

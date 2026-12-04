@@ -8,7 +8,7 @@
   <link rel="manifest" href="/manifest.webmanifest"/>
   <link rel="stylesheet" href="/static/radar_transp_mobile.css?v=3"/>
   <link rel="stylesheet" href="/static/radar_feed.css?v=3"/>
-  <link rel="stylesheet" href="/static/radar_cascata.css?v=2"/>
+  <link rel="stylesheet" href="/static/radar_cascata.css?v=3"/>
   <link rel="stylesheet" href="/static/radar_mobile.css?v=1"/>
   <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png"/>
@@ -406,7 +406,8 @@
                 </div>
                 <select id="sort-order-select" onchange="setSortOrder(this.value)" class="text-xs font-semibold bg-surface-container-lowest text-on-surface rounded-full px-2.5 py-1 border border-outline-variant/40 focus:outline-none">
                   <option value="recentes">Mais recentes</option>
-                  <option value="score">Maior score</option>
+                  <option value="relevancia">Mais relevantes</option>
+                  <option value="score">Maior score (nota antiga)</option>
                 </select>
               </div>
 
@@ -1113,6 +1114,7 @@
       <div class="flex items-start justify-between border-b border-surface-container pb-3">
         <div class="flex flex-col gap-1 pr-4">
           <div class="flex items-center gap-2 flex-wrap">
+            <span id="modal-triagem-selos" class="rt-selos"></span>
             <span id="modal-badge-prio" class="px-2.5 py-0.5 text-xs font-bold rounded-full"></span>
             <span id="modal-categoria" class="text-xs text-on-surface-variant font-medium"></span>
             <span id="modal-score" class="text-xs font-bold text-primary"></span>
@@ -1131,6 +1133,8 @@
           <h4 class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">Resumo Editorial</h4>
           <p id="modal-resumo" class="mt-1 leading-relaxed text-on-surface bg-surface-container-low p-3 rounded-lg border border-surface-container"></p>
         </div>
+
+        <div id="modal-triagem" class="rt-box" hidden></div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-surface-container-low p-3 rounded-lg border border-surface-container text-xs">
           <div><span class="font-semibold text-on-surface-variant">Fonte Principal:</span> <span id="modal-fonte" class="text-on-surface font-medium"></span></div>
@@ -1431,10 +1435,10 @@
   <script src="/static/radar_auto.js?v=2" defer></script>
   <script src="/static/radar_push.js?v=2" defer></script>
   <script src="/static/painel/painel_guardado.js?v=1"></script>
-  <script src="/static/painel/painel_nucleo.js?v=4"></script>
+  <script src="/static/painel/painel_nucleo.js?v=5"></script>
   <script src="/static/painel/painel_cascata.js?v=2"></script>
   <script src="/static/painel/painel_pncp.js?v=1"></script>
-  <script src="/static/painel/painel_acoes.js?v=2"></script>
+  <script src="/static/painel/painel_acoes.js?v=3"></script>
   <script src="/static/painel/painel_estatisticas.js?v=1"></script>
   <script src="/static/radar_transp_mobile.js?v=4" defer></script>
   <script src="/static/radar_feed.js?v=2" defer></script>

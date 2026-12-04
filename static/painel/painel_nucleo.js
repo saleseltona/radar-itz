@@ -281,7 +281,7 @@ function renderCapaPrincipal() {
           <div class="flex items-center gap-2 flex-wrap">
             <span class="px-2.5 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-bold uppercase tracking-wider">Manchete Mais Recente</span>
             <span class="px-2.5 py-0.5 rounded-full ${dtInfo.badgeClass} font-label-sm text-label-sm font-bold">${escapeHtml(dtInfo.label)}</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-bold">${escapeHtml(top.prioridade)} • ${score}/100</span>
+            ${top.triagem ? radarSelosTriagem(top) : `<span class="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-bold">${escapeHtml(top.prioridade)} • ${score}/100</span>`}
             <span class="text-xs font-semibold text-primary">${escapeHtml(top.fonte_principal)}</span>
           </div>
           <h2 onclick="openModal(${jsArg(pautaId)})" class="cursor-pointer font-headline-lg text-headline-lg text-on-surface hover:text-primary transition-colors leading-snug">
@@ -499,7 +499,12 @@ function renderCards(list) {
 
     let borderClass = 'bg-outline-variant';
     let badgeClass = 'bg-surface-container text-on-surface-variant';
-    if (p.prioridade === 'Emergência') {
+    const tri = p.triagem;
+    if (tri) {
+      borderClass = tri.urgencia === 'critica' ? 'bg-error'
+        : tri.relevancia_faixa === 'Alta' ? 'bg-tertiary'
+        : tri.relevancia_faixa === 'Média' ? 'bg-primary' : 'bg-outline-variant';
+    } else if (p.prioridade === 'Emergência') {
       borderClass = 'bg-error';
       badgeClass = 'bg-error-container text-on-error-container';
     } else if (p.prioridade === 'Alta') {
@@ -532,10 +537,10 @@ function renderCards(list) {
 
         <div class="flex items-center justify-between pl-2 gap-2 flex-wrap">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="${badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold uppercase flex items-center gap-1">
+            ${p.triagem ? radarSelosTriagem(p) : `<span class="${badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold uppercase flex items-center gap-1">
               ${p.prioridade === 'Emergência' ? '<span class="w-1.5 h-1.5 rounded-full bg-error animate-ping"></span>' : ''}
               ${escapeHtml(p.prioridade)} • ${score}
-            </span>
+            </span>`}
             <span class="${dtInfo.badgeClass} font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">${escapeHtml(dtInfo.label)}</span>
             ${typeof radarSeloEscopo === 'function' ? radarSeloEscopo(p) : ''}
             ${archivedBadge}
@@ -579,4 +584,22 @@ function renderCards(list) {
     <div class="col-span-full flex justify-center py-2">
       <button onclick="mostrarMaisPautas()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold" type="button">Mostrar mais ${Math.min(restantes, CARDS_POR_VEZ)} de ${restantes}</button>
     </div>` : '');
+}
+
+/*
+ * Selos da triagem em três eixos (src/triagem.py). No cartão: relevância, verificação e a urgência
+ * só quando há prazo (crítica, hoje ou esta semana). No dossiê (completo): os três sempre.
+ */
+const RT_FAIXA_CLASSE = { 'Alta': 'rt-rel-alta', 'Média': 'rt-rel-media', 'Baixa': 'rt-rel-baixa' };
+function radarSelosTriagem(p, opcoes = {}) {
+  const t = p && p.triagem;
+  if (!t) return '';
+  const partes = [];
+  partes.push(`<span class="rc-selo ${RT_FAIXA_CLASSE[t.relevancia_faixa] || 'rt-rel-baixa'}" title="Relevância ${escapeHtml(String(t.relevancia))}/100">Relevância ${escapeHtml(String(t.relevancia_faixa || '').toLowerCase())} · ${escapeHtml(String(t.relevancia))}</span>`);
+  if (opcoes.completo || t.urgencia !== 'sem_prazo') {
+    partes.push(`<span class="rc-selo rt-urg-${escapeHtml(t.urgencia)}" title="Urgência">${escapeHtml(t.urgencia_rotulo || '')}</span>`);
+  }
+  const falta = Array.isArray(t.falta_confirmar) && t.falta_confirmar.length ? ` title="${escapeHtml(t.falta_confirmar.join(' '))}"` : '';
+  partes.push(`<span class="rc-selo rt-ver-${escapeHtml(t.verificacao)}"${falta}>${escapeHtml(t.verificacao_rotulo || '')}</span>`);
+  return partes.join('');
 }
