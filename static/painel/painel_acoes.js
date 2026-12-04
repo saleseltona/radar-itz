@@ -10,7 +10,6 @@
 const PAUTA_MOTIVO_PADRAO = 'Arquivada pela redação';
 const PAUTAS_LOTE_MAX = 200;
 
-function pautaIdDe(p) { return String((p && (p.id_pauta || p.id)) || ''); }
 
 function ordenarPautasLocal() {
   const dataDe = p => String(p.data_publicacao || String(p.data_hora_coleta || '').slice(0, 10));
@@ -124,6 +123,124 @@ async function restaurarPautas(ids, conhecidas = [], esperarAntes = null) {
     return false;
   }
 }
+
+// ---------------------------
+// Selecionar várias pautas e arquivar de uma vez. "Selecionar" no cabeçalho do feed liga o modo:
+// tocar num cartão marca/desmarca (não abre o dossiê), e a barra embaixo arquiva as marcadas.
+// ---------------------------
+const radarSelecao = { ativo: false, ids: new Set() };
+
+function idsSelecionaveis() {
+  return Array.from(document.querySelectorAll('#pautas-cards-container article[data-pauta-id]:not([data-arquivada])'))
+    .map(el => el.dataset.pautaId).filter(Boolean);
+}
+
+function barraSelecao() {
+  let barra = document.getElementById('rf-sel-barra');
+  if (barra) return barra;
+  barra = document.createElement('div');
+  barra.id = 'rf-sel-barra';
+  barra.className = 'rf-sel-barra';
+  barra.hidden = true;
+  barra.setAttribute('role', 'toolbar');
+  barra.setAttribute('aria-label', 'Pautas selecionadas');
+  barra.innerHTML = `
+    <span class="rf-sel-n" aria-live="polite">0 selecionadas</span>
+    <button type="button" data-sel="todas">Todas</button>
+    <button type="button" data-sel="arquivar" disabled><span class="material-symbols-outlined" aria-hidden="true">archive</span><span>Arquivar</span></button>
+    <button type="button" data-sel="sair" aria-label="Cancelar a seleção" title="Cancelar"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
+  barra.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sel]');
+    if (!b) return;
+    if (b.dataset.sel === 'sair') sairSelecao();
+    else if (b.dataset.sel === 'todas') selecionarTodasVisiveis();
+    else if (b.dataset.sel === 'arquivar') arquivarSelecionadas();
+  });
+  document.body.appendChild(barra);
+  return barra;
+}
+
+function iniciarSelecao(idInicial) {
+  if (showingArchivedPautas) return;
+  radarSelecao.ativo = true;
+  radarSelecao.ids = new Set(idInicial ? [String(idInicial)] : []);
+  document.body.classList.add('rf-selecionando');
+  barraSelecao().hidden = false;
+  const btn = document.getElementById('btn-pautas-selecionar');
+  if (btn) btn.setAttribute('aria-pressed', 'true');
+  radarSelecaoAplicar();
+}
+
+function sairSelecao() {
+  radarSelecao.ativo = false;
+  radarSelecao.ids.clear();
+  document.body.classList.remove('rf-selecionando');
+  const barra = document.getElementById('rf-sel-barra');
+  if (barra) barra.hidden = true;
+  const btn = document.getElementById('btn-pautas-selecionar');
+  if (btn) btn.setAttribute('aria-pressed', 'false');
+  document.querySelectorAll('#pautas-cards-container article.rf-sel').forEach(el => el.classList.remove('rf-sel'));
+}
+
+function alternarSelecao() {
+  if (radarSelecao.ativo) sairSelecao(); else iniciarSelecao();
+}
+
+/* Chamado por renderCards (painel_nucleo.js) a cada redesenho: remarca os cartões e a contagem. */
+function radarSelecaoAplicar() {
+  if (!radarSelecao.ativo) return;
+  if (showingArchivedPautas) { sairSelecao(); return; }
+  const visiveis = new Set(idsSelecionaveis());
+  radarSelecao.ids.forEach(id => { if (!visiveis.has(id)) radarSelecao.ids.delete(id); });
+  document.querySelectorAll('#pautas-cards-container article[data-pauta-id]').forEach(el => {
+    const marcado = radarSelecao.ids.has(el.dataset.pautaId);
+    el.classList.toggle('rf-sel', marcado);
+    el.setAttribute('aria-checked', marcado ? 'true' : 'false');
+  });
+  const n = radarSelecao.ids.size;
+  const barra = barraSelecao();
+  barra.querySelector('.rf-sel-n').textContent = n === 1 ? '1 selecionada' : `${n} selecionadas`;
+  const arq = barra.querySelector('[data-sel="arquivar"]');
+  arq.disabled = n === 0;
+  arq.querySelector('span:last-child').textContent = n ? `Arquivar ${n}` : 'Arquivar';
+  const todas = barra.querySelector('[data-sel="todas"]');
+  const tudoMarcado = visiveis.size > 0 && n === visiveis.size;
+  todas.textContent = tudoMarcado ? 'Nenhuma' : 'Todas';
+}
+
+function selecionarTodasVisiveis() {
+  const ids = idsSelecionaveis();
+  const tudoMarcado = ids.length > 0 && ids.every(id => radarSelecao.ids.has(id));
+  radarSelecao.ids = tudoMarcado ? new Set() : new Set(ids);
+  radarSelecaoAplicar();
+}
+
+async function arquivarSelecionadas() {
+  const ids = Array.from(radarSelecao.ids);
+  if (!ids.length) return;
+  sairSelecao();
+  await arquivarPautas(ids, `${ids.length} pauta${ids.length === 1 ? '' : 's'} arquivada${ids.length === 1 ? '' : 's'}.`);
+}
+
+// Com a seleção ligada, o toque no cartão marca/desmarca em vez de abrir o dossiê.
+(function ligarToqueSelecao() {
+  const ligar = () => {
+    const box = document.getElementById('pautas-cards-container');
+    if (!box) return;
+    box.addEventListener('click', (e) => {
+      if (!radarSelecao.ativo) return;
+      const card = e.target.closest('article[data-pauta-id]');
+      if (!card || card.dataset.arquivada) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const id = card.dataset.pautaId;
+      if (radarSelecao.ids.has(id)) radarSelecao.ids.delete(id); else radarSelecao.ids.add(id);
+      radarSelecaoAplicar();
+    }, true);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligar); else ligar();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && radarSelecao.ativo) sairSelecao(); });
+})();
 
 function arquivarPauta(idPauta) {
   return arquivarPautas([idPauta]);
@@ -883,7 +1000,10 @@ function renderNotifications() {
   const list = document.getElementById('notifications-list');
   const dot = document.getElementById('notif-dot');
   if (!list) return;
-  const urgentOrRecent = pautasData.filter(p => p.prioridade === 'Emergência' || parsePautaDate(p).days <= 3).slice(0, 6);
+  // As que acabaram de chegar (as da notificação) vêm primeiro; depois urgentes e recentes.
+  const novas = typeof pautasRecemChegadas === 'function' ? pautasRecemChegadas(pautasData) : [];
+  const idsNovas = new Set(novas.map(pautaIdDe));
+  const urgentOrRecent = [...novas, ...pautasData.filter(p => !idsNovas.has(pautaIdDe(p)) && (p.prioridade === 'Emergência' || parsePautaDate(p).days <= 3))].slice(0, 6);
   if (dot) dot.classList.toggle('hidden', urgentOrRecent.length === 0);
 
   if (!urgentOrRecent.length) {

@@ -96,10 +96,53 @@ class TestArquivarRapido(unittest.TestCase):
         self.assertIn("ultimasPautasVisiveis", corpo)
         self.assertIn('role="dialog"', corpo)
         self.assertNotIn("confirm(", corpo)
-        self.assertIn("ultimasPautasVisiveis = filtered;", self.html)
+        # "Arquivar tudo" leva também o bloco "Chegaram agora", que fica no topo da lista exibida.
+        self.assertIn("ultimasPautasVisiveis = [...ultimasNovas, ...filtered];", self.html)
 
     def test_cartoes_tem_id_e_deslizar_arquiva(self) -> None:
         self.assertIn('<article data-pauta-id="${escapeHtml(pautaId)}"', self.html)
         self.assertIn("ligarDeslizarParaArquivar", self.js)
         self.assertIn("window.arquivarPauta(id)", self.js)
         self.assertIn("a.dataset.arquivada", self.js)
+
+
+class TestChegaramAgoraESelecao(unittest.TestCase):
+    """Pauta avisada pela notificação no topo do feed; selecionar várias e arquivar."""
+
+    def setUp(self) -> None:
+        self.html = painel_completo()
+        self.js = (STATIC / "radar_feed.js").read_text(encoding="utf-8")
+        self.css = (STATIC / "radar_feed.css").read_text(encoding="utf-8")
+        self.sw = (STATIC / "sw.js").read_text(encoding="utf-8")
+
+    def test_novas_vem_de_todas_as_ativas_e_nao_repetem(self) -> None:
+        self.assertIn("pautasRecemChegadas(pautasData).filter(passa)", self.html)
+        self.assertIn("!idsNovas.has(pautaIdDe(p))", self.html)
+        self.assertIn("radar_feed_visto_em", self.html)
+        self.assertIn("function jaViNovas", self.html)
+        self.assertIn("Chegaram agora", self.html)
+        self.assertIn(".rf-novas {", self.css)
+
+    def test_link_da_notificacao_destaca_e_limpa_a_url(self) -> None:
+        self.assertIn("q.get('novas')", self.html)
+        self.assertIn("history.replaceState", self.html)
+        self.assertIn("rf-notificada", self.html)
+        self.assertIn("rolarParaNotificadas(container)", self.html)
+        self.assertIn("article.rf-notificada", self.css)
+
+    def test_feed_nao_espera_estatisticas_nem_cascata(self) -> None:
+        ini = self.html.index("async function loadPautasAndStats(")
+        corpo = self.html[ini:self.html.index("function togglePautasArquivadasView", ini)]
+        self.assertLess(corpo.index("aplicarPautasEStats(pautas, null, arquivadas)"),
+                        corpo.index("await Promise.all([pedidoStats, cascataPronta])"))
+
+    def test_sw_guarda_pautas_antes_do_resto(self) -> None:
+        self.assertIn("gravarFeedGuardado({ pautas: lista })", self.sw)
+
+    def test_selecionar_varias(self) -> None:
+        self.assertIn('id="btn-pautas-selecionar"', self.html)
+        self.assertIn("function arquivarSelecionadas", self.html)
+        self.assertIn("arquivarPautas(ids,", self.html)
+        self.assertIn("radarSelecaoAplicar()", self.html)
+        self.assertIn("rf-selecionando", self.js)  # deslizar desligado durante a seleção
+        self.assertIn(".rf-sel-barra {", self.css)

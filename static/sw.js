@@ -6,7 +6,8 @@
  *   entra quando não há conexão, então com internet o painel mostra sempre o servidor;
  * - fontes do Google (CDN): usa o que já foi baixado e renova em segundo plano.
  * - quando chega a notificação de pautas novas, baixa o feed e guarda (radar-feed-v1), para o
- *   app abrir já com elas, mesmo antes de o servidor responder.
+ *   app abrir já com elas, mesmo antes de o servidor responder. O link do aviso traz os ids das
+ *   pautas novas (?novas=...), que o painel põe no topo e destaca.
  * As demais respostas da API não passam por aqui: o último carregamento da aba
  * Transparência fica no próprio aparelho (radar_transp_mobile.js), com "dados de [data/hora]".
  */
@@ -71,16 +72,36 @@ function json(url) {
   });
 }
 
-function renovarFeedGuardado() {
-  return Promise.all([
-    json('/api/pautas?sort=recentes&campos=painel'),
-    json('/api/stats').catch(function () { return null; }),
-    json('/api/pautas/cascata').catch(function () { return null; })
-  ]).then(function (r) {
-    var dados = { pautas: r[0], stats: r[1], cascata: r[2], salvo_em: new Date().toISOString() };
+function lerFeedGuardado() {
+  return caches.open(FEED_CACHE).then(function (c) { return c.match(FEED_CHAVE); })
+    .then(function (r) { return r ? r.json() : {}; }).catch(function () { return {}; });
+}
+
+function gravarFeedGuardado(parte) {
+  return lerFeedGuardado().then(function (base) {
+    var dados = Object.assign({}, base || {}, parte, { salvo_em: new Date().toISOString() });
     return caches.open(FEED_CACHE).then(function (c) {
       return c.put(FEED_CHAVE, new Response(JSON.stringify(dados), { headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
     });
+  });
+}
+
+// As pautas são gravadas assim que chegam (a parte que importa ao tocar no aviso); estatísticas e
+// cascata, mais lentas no servidor, entram depois. Se o sistema encerrar o worker no meio, as
+// pautas novas já ficaram guardadas.
+function renovarFeedGuardado() {
+  var pautas = json('/api/pautas?sort=recentes&campos=painel').then(function (lista) {
+    return gravarFeedGuardado({ pautas: lista });
+  });
+  var resto = Promise.all([
+    json('/api/stats').catch(function () { return null; }),
+    json('/api/pautas/cascata').catch(function () { return null; })
+  ]);
+  return Promise.all([pautas, resto]).then(function (r) {
+    var parte = {};
+    if (r[1][0]) { parte.stats = r[1][0]; }
+    if (r[1][1]) { parte.cascata = r[1][1]; }
+    return Object.keys(parte).length ? gravarFeedGuardado(parte) : null;
   }).catch(function () { /* sem rede agora: o app busca ao abrir */ });
 }
 

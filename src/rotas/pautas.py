@@ -5,7 +5,7 @@ Métodos do RadarAPIHandler (src/web_server.py), que confere token, limite e ban
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from src.url_segura import motivo_url_nao_publica
@@ -41,6 +41,19 @@ ROTAS_POST = {
     "/api/pautas/arquivar-lote": "_post_pautas_arquivar_lote",
     "/api/fontes": "_post_fontes",
 }
+
+
+def chegou_em_utc(valor: Any) -> str:
+    """`data_hora_coleta` (gravada com datetime.now() do servidor, sem fuso) em ISO UTC com "Z"."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return ""
+    try:
+        dt = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    # Sem fuso = hora local do servidor (no Render, UTC); astimezone() resolve os dois casos.
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class RotasPautas:
@@ -86,6 +99,9 @@ class RotasPautas:
                     p["nivel_geografico"] = geo["nivel_geografico"]
                     p["municipio"] = geo.get("municipio", "")
                 p["escopo"] = rotulo_escopo(p["nivel_geografico"], p.get("municipio", ""))
+                # Quando a pauta chegou ao Radar (1ª coleta), com fuso: o painel põe as que chegaram
+                # nas últimas horas no topo do feed, que é o que a notificação avisou.
+                p["chegou_em"] = chegou_em_utc(p.get("data_hora_coleta"))
         limite_str = query.get("limite", [""])[0].strip()
         if limite_str:
             self.send_json_response(paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str))
