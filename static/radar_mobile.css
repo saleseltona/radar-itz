@@ -1,0 +1,146 @@
+/*
+ * Radar de Pautas: layout de app no celular (até 768px) para o Painel, o Feed e as
+ * Estatísticas PNCP, no mesmo padrão da aba Transparência (radar_transp_mobile.*).
+ * Liga só com body.rm-on (static/radar_mobile.js). Acima de 768px nada muda.
+ * A Transparência continua com o layout próprio (body.mt-on) e não usa nada daqui.
+ */
+
+.rm-nav, .rm-ptr { display: none; }
+
+@media (max-width: 768px) {
+  /* ---------- Navegação inferior em todas as páginas ---------- */
+  body.rm-on #rf-nav { display: none !important; }
+  body.rm-on main { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  body.rm-on .rm-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: #f5f3ee; border-top: 1px solid #e2ddd2;
+  }
+  .rm-nav button {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 60px; padding: 0; border: 0; background: none; color: #55575e;
+    font: 600 11px/1.2 "Geist", system-ui, sans-serif; -webkit-tap-highlight-color: transparent;
+  }
+  .rm-nav button .material-symbols-outlined { font-size: 24px; padding: 2px 14px; border-radius: 99px; }
+  .rm-nav button[aria-current="page"] { color: #c43d10; }
+  .rm-nav button[aria-current="page"] .material-symbols-outlined { background: #fbe4d8; font-variation-settings: "FILL" 1, "wght" 400, "opsz" 24; }
+
+  /* O menu passa para a barra de baixo: o botão de hambúrguer do topo sai */
+  body.rm-on #app-topo button[aria-label="Abrir menu"] { display: none; }
+  body.rm-on #app-sidebar { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+
+  /* ---------- Puxar para atualizar (Painel e Estatísticas) ---------- */
+  body.rm-on .rm-ptr {
+    position: fixed; left: 50%; top: calc(60px + env(safe-area-inset-top, 0px)); z-index: 46;
+    width: 40px; height: 40px; margin-left: -20px;
+    display: flex; align-items: center; justify-content: center; border-radius: 99px;
+    background: #ffffff; color: #c43d10; box-shadow: 0 2px 10px rgba(0, 0, 0, .18);
+    opacity: 0; pointer-events: none;
+  }
+  .rm-ptr.go .material-symbols-outlined { animation: rm-spin 900ms linear infinite; }
+  .rm-ptr.settle { transition: transform 200ms ease, opacity 200ms ease; }
+
+  /* ---------- Conteúdo: respiro e cartões ---------- */
+  body.rm-on main section { border-radius: 16px; }
+  body.rm-on main h2.font-headline-lg,
+  body.rm-on main h3.font-headline-lg { font-size: 24px; line-height: 28px; }
+  body.rm-on #view-pncp-stats h2 { font-size: 28px; line-height: 32px; }
+  body.rm-on main h3.font-headline-md { font-size: 20px; line-height: 25px; }
+  body.rm-on main select { min-height: 36px; }
+  /* 16px evita o zoom automático do iPhone ao tocar na busca */
+  body.rm-on #stitch-search-input { font-size: 16px; }
+
+  /* Categorias PNCP: nome inteiro e valor embaixo, sem cortar "Obras e e..." */
+  body.rm-on #stats-categorias-grid > div > .flex:first-child { flex-wrap: wrap; row-gap: 6px; }
+  body.rm-on #stats-categorias-grid > div > .flex:first-child > .min-w-0 { flex: 1 1 100%; }
+  body.rm-on #stats-categorias-grid p.truncate { white-space: normal; overflow: visible; }
+  body.rm-on #stats-categorias-grid > div > .flex:first-child > .text-right {
+    display: flex; align-items: baseline; justify-content: space-between; width: 100%; padding-left: 46px;
+  }
+  body.rm-on #stats-categorias-grid .font-headline-sm { font-size: 17px; line-height: 22px; }
+
+  /* Secretarias que mais contratam: nome com até duas linhas */
+  body.rm-on #stats-secretarias-list .truncate { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+  /* ---------- Tabelas viram cartões ---------- */
+  body.rm-on .rm-tabela { overflow: visible !important; }
+  body.rm-on .rm-tabela table, body.rm-on .rm-tabela tbody { display: block; width: 100%; }
+  body.rm-on .rm-tabela thead { display: none; }
+  body.rm-on .rm-tabela tbody { border: 0; }
+  body.rm-on .rm-tabela tbody > tr {
+    display: grid; gap: 4px 10px; align-items: center;
+    padding: 12px 0; border-top: 1px solid #ece8df;
+  }
+  body.rm-on .rm-tabela tbody > tr:first-child { border-top: 0; }
+  body.rm-on .rm-tabela tbody > tr > td { display: block; padding: 0 !important; max-width: none !important; min-width: 0; text-align: left; }
+  body.rm-on .rm-tabela tbody > tr > td[colspan] { grid-column: 1 / -1; text-align: center; padding: 20px 0 !important; }
+  body.rm-on .rm-tabela td .truncate { white-space: normal; }
+
+  /* Últimos contratos do painel: objeto / órgão + valor / data + ações */
+  body.rm-on #pncp-ultimos-tbody > tr { grid-template-columns: auto 1fr auto; }
+  body.rm-on #pncp-ultimos-tbody > tr > td:nth-child(1) { grid-column: 1 / -1; }
+  body.rm-on #pncp-ultimos-tbody > tr > td:nth-child(1) .line-clamp-1 { -webkit-line-clamp: 2; }
+  body.rm-on #pncp-ultimos-tbody > tr > td:nth-child(3) { font-size: 15px; }
+  body.rm-on #pncp-ultimos-tbody > tr > td:nth-child(4) { text-align: right; }
+  body.rm-on #pncp-ultimos-tbody > tr > td:nth-child(4) a,
+  body.rm-on #pncp-ultimos-tbody > tr > td:nth-child(4) button { padding: 6px; }
+
+  /* Top 20 e lista completa de contratos: número, fornecedor e valor no alto; o resto embaixo */
+  body.rm-on #stats-top-contratos-tbody > tr { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(1) { grid-row: 1; grid-column: 1; align-self: start; }
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(2) { grid-row: 1; grid-column: 2; }
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(5) { grid-row: 1; grid-column: 3; text-align: right; align-self: start; font-size: 14px; }
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(3),
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(4),
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(6) { grid-column: 2 / -1; }
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(3) > div { max-width: none; }
+  body.rm-on #stats-top-contratos-tbody > tr > td:nth-child(6) > div { justify-content: flex-start; padding-top: 4px; }
+
+  body.rm-on #pncp-modal-tbody > tr { grid-template-columns: minmax(0, 1fr) auto; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(3) { grid-row: 1; grid-column: 1; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(5) { grid-row: 1; grid-column: 2; text-align: right; align-self: start; font-size: 14px; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(5) .items-end { align-items: flex-end; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(4) { grid-column: 1 / -1; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(1),
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(2) { grid-row: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(2) { grid-column: 2; justify-content: flex-end; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(2) > div { max-width: 150px; margin: 0; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(1) > div { white-space: nowrap; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(6) { grid-column: 1 / -1; }
+  body.rm-on #pncp-modal-tbody > tr > td:nth-child(6) > * { justify-content: flex-start; }
+  body.rm-on #pncp-modal-tbody > tr > td:last-child { text-align: left; white-space: normal; }
+
+  /* ---------- Janelas (dossiê, contratos, fontes, edição) em tela cheia, como folha de baixo ---------- */
+  body.rm-on #stitch-modal, body.rm-on #pncp-modal, body.rm-on #fontes-modal,
+  body.rm-on #pendencias-modal, body.rm-on #pncp-edit-modal {
+    padding: 0; align-items: flex-end;
+  }
+  body.rm-on #stitch-modal > div, body.rm-on #pncp-modal > div, body.rm-on #fontes-modal > div,
+  body.rm-on #pendencias-modal > div, body.rm-on #pncp-edit-modal > div {
+    max-width: 100%; width: 100%; max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px));
+    border-radius: 20px 20px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  body.rm-on #pncp-modal > div > div:first-child { padding: 16px; }
+  body.rm-on #pncp-modal > div > div:first-child h3 { font-size: 19px; line-height: 24px; }
+  body.rm-on #pncp-modal > div > div:first-child > div:last-child { width: 100%; }
+  body.rm-on #pncp-modal > div > div:first-child > div:last-child > button:last-child { margin-left: auto; }
+  body.rm-on #pncp-modal .grid.grid-cols-1 { grid-template-columns: 1fr 1fr; }
+  body.rm-on #pncp-modal .grid.grid-cols-1 > * { min-width: 0; width: 100%; }
+  body.rm-on #pncp-modal-search { grid-column: 1 / -1; }
+  body.rm-on #pncp-modal input, body.rm-on #pncp-modal select { height: 40px; font-size: 16px; }
+  body.rm-on #pncp-modal select { font-size: 14px; }
+  body.rm-on #pncp-modal > div > div:last-child button { min-height: 36px; padding-left: 16px; padding-right: 16px; }
+}
+
+/* Celulares estreitos (iPhone SE, Androids de 360px): números dos cartões sem quebrar a linha */
+@media (max-width: 400px) {
+  body.rm-on #sec-hero .font-headline-md,
+  body.rm-on #view-pncp-stats .font-headline-md[id^="stats-kpi-"] { font-size: 21px; line-height: 26px; white-space: nowrap; }
+}
+
+@keyframes rm-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .rm-ptr, .rm-ptr * { animation: none !important; transition: none !important; }
+}
