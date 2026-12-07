@@ -629,6 +629,20 @@ class SupabaseDatabase:
             )
         return filtered
 
+    def get_pautas_por_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
+        """Pautas pedidas (mesmo formato de get_all_pautas), sem baixar a tabela inteira."""
+        pids = list(dict.fromkeys(str(i).strip() for i in (ids or []) if str(i or "").strip()))
+        if not pids:
+            return []
+        resultado: List[Dict[str, Any]] = []
+        for i in range(0, len(pids), 100):  # URL curta: até 100 ids por pedido
+            lista = ",".join('"' + pid.replace('"', "") + '"' for pid in pids[i : i + 100])
+            rows = self.client.select("pautas", params={"id_pauta": f"in.({lista})"}, fetch_all=False)
+            arq = self.client.select("pautas_arquivadas", params={"id_pauta": f"in.({lista})"}, fetch_all=False)
+            arq_map = {str(r.get("id_pauta") or ""): r for r in arq if r.get("id_pauta")}
+            resultado.extend(self._format_pauta_row(r, arq_map.get(str(r.get("id_pauta") or ""))) for r in rows)
+        return resultado
+
     def arquivar_pauta(
         self, id_pauta: str, motivo: str = "Arquivada pela redação"
     ) -> Optional[Dict[str, Any]]:
