@@ -668,6 +668,27 @@ class RadarDatabase:
             rows = conn.execute(sql).fetchall()
             return [self._format_pauta_row(r) for r in rows]
 
+    def get_pautas_por_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
+        """Pautas pedidas (mesmo formato de get_all_pautas), sem ler a tabela inteira."""
+        pids = list(dict.fromkeys(str(i).strip() for i in (ids or []) if str(i or "").strip()))
+        if not pids:
+            return []
+        resultado: List[Dict[str, Any]] = []
+        with self.connect() as conn:
+            for i in range(0, len(pids), 500):
+                lote = pids[i : i + 500]
+                marcas = ",".join("?" for _ in lote)
+                rows = conn.execute(
+                    "SELECT p.*, "
+                    "CASE WHEN pa.id_pauta IS NOT NULL THEN 1 ELSE 0 END AS arquivada_flag, "
+                    "COALESCE(pa.motivo, '') AS motivo_arquivamento "
+                    "FROM pautas p LEFT JOIN pautas_arquivadas pa ON p.id_pauta = pa.id_pauta "
+                    f"WHERE p.id_pauta IN ({marcas})",
+                    lote,
+                ).fetchall()
+                resultado.extend(self._format_pauta_row(r) for r in rows)
+        return resultado
+
     def arquivar_pauta(
         self, id_pauta: str, motivo: str = "Arquivada pela redação"
     ) -> Optional[Dict[str, Any]]:

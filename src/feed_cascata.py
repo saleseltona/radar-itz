@@ -33,6 +33,7 @@ from src.config import (
     ROTULOS_NIVEL,
 )
 from src.geo_classificador import CAMPO_POR_QUE_IMPORTA, campos_geo_da_pauta, normalizar, rotulo_escopo
+from src.database import COLUNAS_GEO_PAUTAS
 
 SIMILARIDADE_DUPLICADA = 0.72
 
@@ -397,5 +398,7 @@ def atualizar_motivos_fallback(db: Any, pautas: List[Dict[str, Any]], feed: Dict
         mudou = {k: v for k, v in campos.items() if str(atual.get(k) or "") != str(v or "")}
         if mudou:
             db.atualizar_campos_geo(pid, mudou)
+            # A lista da varredura segue igual ao banco sem precisar relê-lo (como o banco grava).
+            atual.update({k: str(v or "") for k, v in mudou.items() if k in COLUNAS_GEO_PAUTAS})
             feitas += 1
     return feitas

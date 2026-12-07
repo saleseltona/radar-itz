@@ -31,6 +31,7 @@ from src.evidence_store import persist_evidencias
 from src.evidence_verifier import EvidenceVerifier
 from src.exporter import CSVExporter
 from src.feed_cascata import atualizar_motivos_fallback, montar_feed
+from src.pautas_ciclo import PautasDoCiclo
 from src.geo_classificador import CAMPO_POR_QUE_IMPORTA, classificar as classificar_geo
 from src.page_collector import PageCollector
 from src.report_generator import ReportGenerator
@@ -105,14 +106,16 @@ def run_radar_cycle(
         raise
 
 
-def calcular_cascata(db: Any) -> Dict[str, Any]:
+def calcular_cascata(db: Any, pautas: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Monta o feed em cascata e grava nível, município e motivo do fallback nas pautas.
 
     Recebe também as arquivadas: elas não voltam ao feed, mas barram duplicatas do mesmo fato.
+    `pautas` é a lista do ciclo (já com as arquivadas); sem ela, lê do banco.
     Uma falha aqui não derruba a coleta (o feed é recalculado pela API ao abrir o painel).
     """
     try:
-        pautas = db.get_all_pautas(incluir_arquivadas=True)
+        if pautas is None:
+            pautas = db.get_all_pautas(incluir_arquivadas=True)
         feed = montar_feed(pautas)
         atualizar_motivos_fallback(db, pautas, feed)
         logger.info(
@@ -237,8 +240,9 @@ def _executar_ciclo(
         len(itens_coletados),
     )
 
-    # 3. Cache das pautas já persistidas no banco
-    existing_pautas = db.get_all_pautas()
+    # 3. Pautas já persistidas: a tabela inteira é lida uma vez por ciclo (tráfego do Supabase)
+    pautas_ciclo = PautasDoCiclo(db)
+    existing_pautas = pautas_ciclo.lista
 
     pautas_novas_salvas: List[Dict[str, Any]] = []
     pautas_atualizadas_contador = 0
@@ -303,6 +307,7 @@ def _executar_ciclo(
             pautas_atualizadas_contador += 1
             if raw_item.get("imagem_capa") and not match_pauta.get("imagem_capa"):
                 payload["imagem_capa"] = raw_item["imagem_capa"]
+            pautas_ciclo.marcar_alteradas([match_pauta["id_pauta"]])
             db.update_existing_pauta(
                 id_pauta=match_pauta["id_pauta"],
                 updates=payload,
@@ -321,6 +326,7 @@ def _executar_ciclo(
         elif tipo_resultado == "DUPLICATA_IGNORADA":
             duplicidades_eliminadas_contador += 1
             if raw_item.get("imagem_capa") and match_pauta and not match_pauta.get("imagem_capa"):
+                pautas_ciclo.marcar_alteradas([match_pauta["id_pauta"]])
                 db.update_pauta_imagem_capa(match_pauta["id_pauta"], raw_item["imagem_capa"])
                 match_pauta["imagem_capa"] = raw_item["imagem_capa"]
             logger.info("Duplicata já indexada ignorada sem alterações: %s", url)
@@ -391,6 +397,7 @@ def _executar_ciclo(
             if geo["nivel_geografico"] != "N1" and pauta_dict["bairros_locais_instituicoes"] == "Imperatriz (MA)":
                 pauta_dict["bairros_locais_instituicoes"] = geo["municipio"] or "Local a confirmar"
 
+            pautas_ciclo.marcar_alteradas([id_pauta])
             db.insert_pauta(pauta_dict, id_execucao)
             persist_evidencias(db, id_pauta, evidencias_texto, url)
             pautas_novas_salvas.append(pauta_dict)
@@ -414,11 +421,12 @@ def _executar_ciclo(
     fontes_com_falha_contador = contar_fontes_com_falha(fontes_carregadas, db.get_all_fontes())
 
     # 5b. Feed em cascata geográfica: grava nível/motivo do fallback e resume a rodada.
-    cascata = calcular_cascata(db)
+    cascata = calcular_cascata(db, pautas_ciclo.atualizar())
 
     # 6. Finaliza registro da execução (PARCIAL se mais da metade das fontes falhou)
     situacao = situacao_da_execucao(len(fontes_carregadas), fontes_com_falha_contador)
-    todas_pautas_consolidadas = db.get_all_pautas()
+    # A cascata só grava colunas geográficas, já aplicadas na lista; nova releitura é só por id.
+    todas_pautas_consolidadas = pautas_ciclo.atualizar()
     db.finish_execution(
         id_execucao=id_execucao,
         fontes_consultadas=len(fontes_carregadas),
