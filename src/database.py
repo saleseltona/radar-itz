@@ -1002,6 +1002,10 @@ class RadarDatabase:
                 ),
             )
 
+    def contar_pendencias(self) -> int:
+        with self.connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM pendencias_apuracao").fetchone()[0])
+
     def get_all_pendencias(self) -> List[Dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(

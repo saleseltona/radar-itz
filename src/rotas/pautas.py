@@ -133,7 +133,9 @@ class RotasPautas:
         pautas_arquivadas = db.get_all_pautas_arquivadas()
         total_execucoes, ultima_execucao = db.resumo_execucoes()
         fontes = db.get_all_fontes()
-        pendencias = db.get_all_pendencias()
+        # Só a quantidade: contada no banco, sem baixar a tabela de pendências inteira.
+        contar = getattr(db, "contar_pendencias", None)
+        total_pendencias = int(contar()) if callable(contar) else len(db.get_all_pendencias())
         pncp_resumo = db.get_pncp_resumo()
         today = datetime.now().date()
         pautas_48h = 0
@@ -160,7 +162,7 @@ class RotasPautas:
             "total_execucoes": total_execucoes,
             "ultima_execucao": ultima_execucao,
             "total_fontes": len(fontes),
-            "total_pendencias": len(pendencias),
+            "total_pendencias": total_pendencias,
             "pautas_48h": pautas_48h,
             "pautas_7d": pautas_7d,
             "total_contratos_pncp": pncp_resumo.get("total_contratos", 0),
