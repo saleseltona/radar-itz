@@ -368,3 +368,32 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authen
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
 
 -- =====================================================================
+-- Espelho local (src/espelho_tabelas.py): marca de alteração em pautas e pendências.
+-- Mesmo conteúdo de supabase/migrations/20261209_atualizado_em_espelho.sql.
+CREATE OR REPLACE FUNCTION public.radar_marcar_atualizado_em()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+    NEW.atualizado_em := now();
+    RETURN NEW;
+END;
+$$;
+
+ALTER TABLE public.pautas ADD COLUMN IF NOT EXISTS atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS idx_pautas_atualizado_em ON public.pautas (atualizado_em);
+DROP TRIGGER IF EXISTS trg_pautas_atualizado_em ON public.pautas;
+CREATE TRIGGER trg_pautas_atualizado_em
+    BEFORE INSERT OR UPDATE ON public.pautas
+    FOR EACH ROW EXECUTE FUNCTION public.radar_marcar_atualizado_em();
+
+ALTER TABLE public.pendencias_apuracao ADD COLUMN IF NOT EXISTS atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS idx_pendencias_apuracao_atualizado_em ON public.pendencias_apuracao (atualizado_em);
+DROP TRIGGER IF EXISTS trg_pendencias_apuracao_atualizado_em ON public.pendencias_apuracao;
+CREATE TRIGGER trg_pendencias_apuracao_atualizado_em
+    BEFORE INSERT OR UPDATE ON public.pendencias_apuracao
+    FOR EACH ROW EXECUTE FUNCTION public.radar_marcar_atualizado_em();
+
+COMMENT ON COLUMN public.pautas.atualizado_em IS 'Hora da última gravação (gatilho). Usada pelo espelho local para baixar só o que mudou.';
+COMMENT ON COLUMN public.pendencias_apuracao.atualizado_em IS 'Hora da última gravação (gatilho). Usada pelo espelho local para baixar só o que mudou.';
