@@ -4,6 +4,7 @@ Substitui o SQLite local no servidor (Render) por persistência real em PostgreS
 """
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import os
@@ -50,6 +51,10 @@ TABELAS_COM_CACHE = frozenset({
 })
 
 
+# Quanto um pedido espera pela leitura igual já em curso antes de ler por conta própria.
+ESPERA_LEITURA_COMPARTILHADA_S = 25.0
+
+
 def _ttl_cache_padrao() -> float:
     try:
         return max(0.0, float(os.environ.get("RADAR_SUPABASE_CACHE_S", "60")))
@@ -64,12 +69,26 @@ class CacheTabelas:
     da gravação não é guardada, então o painel nunca volta a mostrar o dado velho.
     """
 
-    def __init__(self, ttl: Optional[float] = None, relogio: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        ttl: Optional[float] = None,
+        relogio: Callable[[], float] = time.monotonic,
+        espera_compartilhada: float = ESPERA_LEITURA_COMPARTILHADA_S,
+    ) -> None:
         self.ttl = _ttl_cache_padrao() if ttl is None else float(ttl)
         self.relogio = relogio
+        self.espera_compartilhada = max(0.0, float(espera_compartilhada))
         self._lock = threading.Lock()
         self._itens: Dict[Tuple[Any, ...], Tuple[float, List[Dict[str, Any]]]] = {}
         self._geracao: Dict[Tuple[str, str], int] = {}
+        # Leitura em andamento por chave: quem chega junto espera por ela em vez de baixar de novo.
+        self._em_andamento: Dict[Tuple[Any, ...], Tuple[threading.Event, float]] = {}
+
+    def _guardado(self, chave: Tuple[Any, ...]) -> Optional[List[Dict[str, Any]]]:
+        item = self._itens.get(chave)
+        if item is not None and self.relogio() - item[0] < self.ttl:
+            return [dict(r) for r in item[1]]
+        return None
 
     def obter(
         self, base: str, tabela: str, params: Optional[Dict[str, str]], ler: Callable[[], List[Dict[str, Any]]]
@@ -77,10 +96,41 @@ class CacheTabelas:
         if self.ttl <= 0:
             return ler()
         chave = (base, tabela, tuple(sorted((params or {}).items())))
+        evento: Optional[threading.Event] = None
         with self._lock:
-            item = self._itens.get(chave)
-            if item is not None and self.relogio() - item[0] < self.ttl:
-                return [dict(r) for r in item[1]]
+            pronto = self._guardado(chave)
+            if pronto is not None:
+                return pronto
+            andamento = self._em_andamento.get(chave)
+            agora = time.monotonic()
+            if andamento is not None and agora - andamento[1] < self.espera_compartilhada:
+                evento = andamento[0]
+                prazo = andamento[1] + self.espera_compartilhada - agora
+            else:
+                meu = threading.Event()
+                self._em_andamento[chave] = (meu, agora)
+        if evento is not None:
+            # Pedido simultâneo igual (ex.: painel abre /api/pautas, /cascata e /stats juntos):
+            # espera a leitura que já está em curso. Se ela não puder ser usada (gravação no meio,
+            # falha ou demora), lê por conta própria, como antes: nunca devolve erro por esperar.
+            evento.wait(prazo)
+            with self._lock:
+                pronto = self._guardado(chave)
+            if pronto is not None:
+                return pronto
+            return self._ler_e_guardar(base, tabela, chave, ler)
+        try:
+            return self._ler_e_guardar(base, tabela, chave, ler)
+        finally:
+            with self._lock:
+                if self._em_andamento.get(chave, (None,))[0] is meu:
+                    del self._em_andamento[chave]
+            meu.set()
+
+    def _ler_e_guardar(
+        self, base: str, tabela: str, chave: Tuple[Any, ...], ler: Callable[[], List[Dict[str, Any]]]
+    ) -> List[Dict[str, Any]]:
+        with self._lock:
             geracao = self._geracao.get((base, tabela), 0)
         rows = ler()
         with self._lock:
@@ -118,6 +168,16 @@ class SupabaseError(RuntimeError):
         self.status = status
 
 
+def descompactar_resposta(headers: Dict[str, str], data: bytes) -> bytes:
+    """Desfaz o gzip da resposta (pedimos `Accept-Encoding: gzip` para gastar menos tráfego)."""
+    codificacao = str(headers.get("content-encoding") or "").strip().lower()
+    if data and codificacao in ("gzip", "x-gzip"):
+        headers.pop("content-encoding", None)
+        headers.pop("content-length", None)
+        return gzip.decompress(data)
+    return data
+
+
 def _default_urllib_transport(
     method: str,
     url: str,
@@ -130,12 +190,12 @@ def _default_urllib_transport(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             status = int(resp.getcode() or 200)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-            data = resp.read()
+            data = descompactar_resposta(resp_headers, resp.read())
             return status, resp_headers, data
     except urllib.error.HTTPError as he:
         err_bytes = he.read() if he.fp else b""
         resp_headers = {k.lower(): v for k, v in he.headers.items()} if he.headers else {}
-        return int(he.code), resp_headers, err_bytes
+        return int(he.code), resp_headers, descompactar_resposta(resp_headers, err_bytes)
 
 
 class SupabaseRestClient:
@@ -199,6 +259,8 @@ class SupabaseRestClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            # Respostas JSON compactadas: o egress do Supabase conta os bytes enviados.
+            "Accept-Encoding": "gzip",
         }
         if extra_headers:
             headers.update(extra_headers)
@@ -925,6 +987,9 @@ class SupabaseDatabase:
         rows = self.client.select("pendencias_apuracao", params={"order": "id_pauta.asc"})
         rows.sort(key=lambda r: str(r.get("id_pauta") or ""))
         return rows
+
+    def contar_pendencias(self) -> int:
+        return self.client.count("pendencias_apuracao")
 
     def get_pendencias_detalhadas(self) -> List[Dict[str, Any]]:
         pendencias = self.client.select("pendencias_apuracao")
