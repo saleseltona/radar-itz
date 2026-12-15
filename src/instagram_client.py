@@ -22,7 +22,19 @@ MEDIA_FIELDS = "caption,permalink,timestamp,media_type,media_url,thumbnail_url"
 
 
 class InstagramGraphError(Exception):
-    """Falha ao consultar a Graph API (token inválido, perfil pessoal, limite de uso etc.)."""
+    """Falha ao consultar a Graph API (token inválido, perfil pessoal, limite de uso etc.).
+
+    afeta_todos=True quando o problema é do app, do token ou do limite de uso da conta: aí
+    nenhum perfil vai responder e não adianta consultar os outros neste ciclo.
+    """
+
+    def __init__(self, mensagem: str, afeta_todos: bool = False) -> None:
+        super().__init__(mensagem)
+        self.afeta_todos = afeta_todos
+
+
+# Erros que valem para qualquer perfil (token, app ou limite da conta), não para um perfil só.
+_CODIGOS_QUE_AFETAM_TODOS = {190, 10, 200, 4, 17, 32}
 
 
 # Códigos de erro da Graph API com orientação para o painel.
@@ -30,6 +42,10 @@ _DICAS_ERRO = {
     190: "token expirado ou revogado; gere um novo token de usuário (EAA...) e atualize INSTAGRAM_GRAPH_TOKEN",
     10: "o token não tem as permissões exigidas (instagram_basic, instagram_manage_insights, pages_read_engagement e, via portfólio, ads_read)",
     200: "o token não tem as permissões exigidas para esta consulta",
+    "bloqueado": (
+        "a Meta bloqueou o acesso do app à API; abra developers.facebook.com > Meus apps > Radar de Pautas "
+        "e resolva os alertas (verificação, Data Use Checkup ou restrição); trocar o token não resolve"
+    ),
     4: "limite de chamadas da Graph API atingido; aguarde antes de nova coleta",
     17: "limite de chamadas da conta atingido; aguarde antes de nova coleta",
     32: "limite de chamadas da Página atingido; aguarde antes de nova coleta",
@@ -42,7 +58,8 @@ def _check_token(token: str) -> None:
     if token.startswith("IG"):
         raise InstagramGraphError(
             "INSTAGRAM_GRAPH_TOKEN é um token do Login do Instagram (IGAA...), que só vale em "
-            "graph.instagram.com e não tem Business Discovery; use um token de usuário do Facebook (EAA...)"
+            "graph.instagram.com e não tem Business Discovery; use um token de usuário do Facebook (EAA...)",
+            afeta_todos=True,
         )
 
 
@@ -76,11 +93,12 @@ def fetch_recent_media(
             detalhe, codigo = erro.get("message", ""), erro.get("code")
         except Exception:
             pass
-        dica = _DICAS_ERRO.get(codigo)
+        bloqueado = "api access blocked" in str(detalhe).lower()
+        dica = _DICAS_ERRO.get("bloqueado" if bloqueado else codigo)
         msg = f"HTTP {he.code} na Graph API: {detalhe or he.reason}"
         if dica:
             msg += f" ({dica})"
-        raise InstagramGraphError(msg) from he
+        raise InstagramGraphError(msg, afeta_todos=bloqueado or codigo in _CODIGOS_QUE_AFETAM_TODOS) from he
     except Exception as e:  # rede, JSON inválido
         raise InstagramGraphError(f"Falha de rede na Graph API: {e}") from e
 

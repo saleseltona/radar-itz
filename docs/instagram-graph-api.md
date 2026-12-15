@@ -70,5 +70,6 @@ Para não precisar renovar, crie um **usuário do sistema** no portfólio Nas Ru
 |---|---|---|
 | 190 | Token expirado ou revogado | Renovar o token (seção acima). |
 | 10 / 200 | Falta permissão no token | Gerar o token com as 5 permissões. |
+| 200 "API access blocked." | A Meta bloqueou o app, a conta de desenvolvedor ou o portfólio | Ver alertas do app (sino no Painel de Apps), Account Quality do portfólio e status da conta de desenvolvedor; resolver e só então gerar token novo. O Radar para no 1º perfil e grava um erro só. |
 | 110 / 100 | Perfil não encontrado ou não é Empresa/Criador | Conferir o @ na `fontes.csv`; perfis pessoais não são acessíveis. |
 | 4 / 17 / 32 | Limite de chamadas | Aguardar; espaçar as coletas. |
