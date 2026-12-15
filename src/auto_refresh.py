@@ -334,6 +334,7 @@ def iniciar_agendador(
     espera_inicial: float = 60.0,
     dormir: Callable[[float], None] = time.sleep,
     rodadas: Optional[int] = None,
+    extras: Optional[List[Callable[[], Any]]] = None,
 ) -> threading.Thread:
     """
     A cada `checagem_segundos`, dispara as tarefas vencidas (mesmos intervalos e travas da
@@ -351,6 +352,12 @@ def iniciar_agendador(
                     obter().disparar({})
             except Exception as exc:  # noqa: BLE001 - o laço nunca morre
                 logger.warning("Agendador do servidor: %s", mask_secrets(str(exc)))
+            # Checagens leves que não são coleta (ex.: aviso do token do Instagram).
+            for extra in extras or []:
+                try:
+                    extra()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Agendador do servidor (extra): %s", mask_secrets(str(exc)))
             dormir(checagem_segundos)
 
     t = threading.Thread(target=laco, name="radar-agendador", daemon=True)

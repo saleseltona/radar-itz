@@ -1022,21 +1022,45 @@ async function triggerManualSync() {
 // ---------------------------
 // Notificações & Navegação Sidebar
 // ---------------------------
+// Validade do token do Instagram (GET /api/instagram/token): só data e situação, nunca o token.
+// Busca uma vez ao abrir o painel; quando falta pouco, vira o primeiro item do sino.
+let tokenInstagram = null;
+function carregarTokenInstagram() {
+  fetch('/api/instagram/token', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => { tokenInstagram = d; renderNotifications(); })
+    .catch(() => {});
+}
+function avisoTokenInstagramHtml() {
+  const t = tokenInstagram;
+  if (!t || !['atencao', 'critico', 'vencido'].includes(t.nivel) || !t.mensagem) return '';
+  const rotulo = t.nivel === 'vencido' ? 'Token vencido' : (t.nivel === 'critico' ? 'Token vence já' : 'Token vai vencer');
+  return `
+      <div class="radar-aviso-token w-full text-left p-2.5 rounded-xl flex flex-col gap-1 ${t.nivel === 'atencao' ? 'bg-surface-container-low' : 'bg-error-container'}" role="status" data-nivel="${escapeHtml(t.nivel)}">
+        <div class="flex items-center justify-between text-[10px] font-bold">
+          <span class="text-error uppercase">Instagram · ${escapeHtml(rotulo)}</span>
+        </div>
+        <span class="font-semibold text-on-surface">${escapeHtml(t.mensagem)}</span>
+      </div>`;
+}
+document.addEventListener('DOMContentLoaded', carregarTokenInstagram);
+
 function renderNotifications() {
   const list = document.getElementById('notifications-list');
   const dot = document.getElementById('notif-dot');
   if (!list) return;
+  const avisoToken = avisoTokenInstagramHtml();
   // As que acabaram de chegar (as da notificação) vêm primeiro; depois urgentes e recentes.
   const novas = typeof pautasRecemChegadas === 'function' ? pautasRecemChegadas(pautasData) : [];
   const idsNovas = new Set(novas.map(pautaIdDe));
   const urgentOrRecent = [...novas, ...pautasData.filter(p => !idsNovas.has(pautaIdDe(p)) && (p.prioridade === 'Emergência' || parsePautaDate(p).days <= 3))].slice(0, 6);
-  if (dot) dot.classList.toggle('hidden', urgentOrRecent.length === 0);
+  if (dot) dot.classList.toggle('hidden', urgentOrRecent.length === 0 && !avisoToken);
 
   if (!urgentOrRecent.length) {
-    list.innerHTML = '<div class="p-3 text-center text-on-surface-variant">Sem alertas urgentes nos últimos 3 dias.</div>';
+    list.innerHTML = avisoToken + '<div class="p-3 text-center text-on-surface-variant">Sem alertas urgentes nos últimos 3 dias.</div>';
     return;
   }
-  list.innerHTML = urgentOrRecent.map(p => {
+  list.innerHTML = avisoToken + urgentOrRecent.map(p => {
     const pid = p.id_pauta || p.id || '';
     const dt = parsePautaDate(p);
     return `
