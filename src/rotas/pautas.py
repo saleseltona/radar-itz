@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 from src.url_segura import motivo_url_nao_publica
 from src.config import ANA_ESTACAO_IMPERATRIZ_CODIGO, FONTES_CSV_PATH, OUTPUT_DIR
+from src import fila_apuracao
 from src.feed_cascata import montar_feed
 from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
@@ -38,6 +39,8 @@ ROTAS_GET = {
     "/api/fontes": "_get_fontes",
     "/api/pendencias": "_get_pendencias",
     "/api/telemetria": "_get_telemetria",
+    "/api/apuracao/fila": "_get_apuracao_fila",
+    "/api/pautas/rascunho": "_get_pauta_rascunho",
 }
 
 ROTAS_POST = {
@@ -45,6 +48,7 @@ ROTAS_POST = {
     "/api/pautas/arquivar-lote": "_post_pautas_arquivar_lote",
     "/api/pautas/separar": "_post_pautas_separar",
     "/api/fontes": "_post_fontes",
+    "/api/apuracao/fila": "_post_apuracao_fila",
 }
 
 
@@ -278,6 +282,56 @@ class RotasPautas:
                 "alertas_locais": alertas_rio,
             }
         )
+
+    def _get_apuracao_fila(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Fila de apuração: só o que a redação escolheu apurar (não as pendências automáticas)."""
+        itens = db.listar_fila_apuracao(fila_apuracao.STATUS_FILA)
+        self.send_json_response({"itens": itens, "contagem": fila_apuracao.resumo(itens)})
+
+    def _get_pauta_rascunho(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Rascunho de matéria (sem IA) a partir da pauta, da pendência e das pautas do mesmo fato."""
+        id_pauta = str(query.get("id", [""])[0] or "").strip()
+        if not id_pauta:
+            self.send_json_response({"erro": "Informe ?id= da pauta."}, status=400)
+            return
+        achadas = db.get_pautas_por_ids([id_pauta])
+        if not achadas:
+            self.send_json_response({"erro": "Pauta não encontrada."}, status=404)
+            return
+        pauta = achadas[0]
+        relacionadas: List[Dict[str, Any]] = []
+        rel = str(pauta.get("id_pauta_relacionada") or "").strip()
+        if rel and rel != id_pauta:
+            relacionadas = db.get_pautas_por_ids([rel])
+        rascunho = fila_apuracao.montar_rascunho(pauta, db.get_pendencia(id_pauta), relacionadas)
+        self.send_json_response({"ok": True, "id_pauta": id_pauta, **rascunho})
+
+    def _post_apuracao_fila(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Põe/tira uma pauta da fila de apuração e muda status/próximo passo/quem procurar/documento."""
+        id_pauta = str(body.get("id_pauta") or "").strip()
+        if not id_pauta:
+            self.send_json_response({"erro": "Informe id_pauta."}, status=400)
+            return
+        status = fila_apuracao.status_valido(body.get("status", "Na fila"))
+        if status is None:
+            self.send_json_response(
+                {"erro": "Status inválido.", "validos": list(fila_apuracao.STATUS_FILA)}, status=400
+            )
+            return
+        achadas = db.get_pautas_por_ids([id_pauta])
+        if not achadas:
+            self.send_json_response({"erro": "Pauta não encontrada."}, status=404)
+            return
+        pauta = achadas[0]
+        padrao = {
+            "questao_pendente": str(pauta.get("informacoes_pendentes") or ""),
+            "proxima_acao": str(pauta.get("proxima_acao_recomendada") or ""),
+            "instituicao_ou_pessoa_a_consultar": "",
+            "evidencia_ja_disponivel": str(pauta.get("evidencias_verificadas") or "")[:1000],
+            "documento_necessario": "",
+        }
+        db.definir_status_apuracao(id_pauta, status, fila_apuracao.campos_editados(body), padrao)
+        self.send_json_response({"ok": True, "id_pauta": id_pauta, "pendencia": db.get_pendencia(id_pauta)})
 
     def _post_pautas_arquivar(self, db: Any, body: Dict[str, Any], path: str) -> None:
         """Arquivar ou restaurar pauta no feed e na capa do dia"""
