@@ -336,7 +336,10 @@ function updateHeroAndSidebarStats(stats) {
   setTxt('kpi-total-fontes', `${stats.total_fontes || 22} Fontes`);
   setTxt('kpi-pendencias-sub', `${stats.total_pendencias || 0} dossiês em apuração`);
   setTxt('hero-fontes-count', String(stats.total_fontes || 22));
-  setTxt('sidebar-fontes-pill', `${stats.total_fontes || 22} Fontes`);
+  // Com fontes falhando, o selo mostra quantas funcionam de fato (stats.fontes_status).
+  const fs = stats.fontes_status || null;
+  const probFontes = fs ? (fs.falhando || 0) + (fs.parada || 0) : 0;
+  setTxt('sidebar-fontes-pill', probFontes ? `${fs.ok || 0}/${fs.total} ok` : `${stats.total_fontes || 22} Fontes`);
   setTxt('nav-badge-pautas', String(stats.total_pautas || 0));
   setTxt('nav-badge-fontes', String(stats.total_fontes || 22));
   setTxt('nav-badge-pendencias', String(stats.total_pendencias || 0));

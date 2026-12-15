@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from main import run_radar_cycle
-from src import web_push
+from src import token_instagram, web_push
 from src.auto_refresh import (
     AutoAtualizador,
     TarefaOcupada,
@@ -303,6 +303,10 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
             return
         if path == "/api/push/chave-publica":
             self._handle_push_chave_publica()
+            return
+        if path == "/api/instagram/token":
+            # Só data e situação: o valor do token nunca sai do servidor.
+            self.send_json_response(token_instagram.MONITOR.situacao())
             return
         db = self.get_db()
         # 1. Página principal / Dashboard HTML
@@ -801,7 +805,10 @@ def run_web_server(host: str = "0.0.0.0", port: int = 8000) -> None:
     recuperar_execucoes_presas(RadarAPIHandler.get_db)
     aquecer_feed_em_segundo_plano(RadarAPIHandler.get_db)
     if agendador_servidor_habilitado(padrao=IS_RENDER):
-        iniciar_agendador(get_auto_atualizador)
+        iniciar_agendador(
+            get_auto_atualizador,
+            extras=[lambda: token_instagram.avisar_se_preciso(RadarAPIHandler.get_db)],
+        )
         logger.info("Agendador do servidor ligado (coleta sozinho e envia notificações).")
     try:
         server.serve_forever()
