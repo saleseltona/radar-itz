@@ -411,7 +411,10 @@ def montar_notificacao(tarefa: str, resultado: Dict[str, Any]) -> Optional[Dict[
         if n <= 0:
             return None
         titulos = [_cortar(t, 90) for t in (resultado.get("pautas_novas_titulos") or []) if t][:3]
-        titulo = "1 pauta nova no Radar" if n == 1 else f"{n} pautas novas no Radar"
+        if resultado.get("urgente"):
+            titulo = "Pauta urgente no Radar" if n == 1 else f"{n} pautas urgentes no Radar"
+        else:
+            titulo = "1 pauta nova no Radar" if n == 1 else f"{n} pautas novas no Radar"
         corpo = "\n".join(f"• {t}" for t in titulos) or "Abra o painel para ver."
         return {"title": titulo, "body": corpo, "url": url_pautas_novas(resultado.get("pautas_novas_ids")), "tag": "radar-pautas"}
     if tarefa == "pncp":
@@ -444,7 +447,13 @@ def notificar_resultado(db_factory: Callable[[], Any], tarefa: str, resultado: D
 
 
 def notificar_em_segundo_plano(db_factory: Callable[[], Any], tarefa: str, resultado: Dict[str, Any]) -> None:
-    if montar_notificacao(tarefa, resultado) is None:
+    """Aplica as regras (só urgente na hora, resto no resumo das 7h) e envia em segundo plano."""
+    if not isinstance(resultado, dict) or resultado.get("erro"):
+        return
+    from src import regras_notificacao
+
+    resultado = regras_notificacao.filtrar_resultado(tarefa, resultado)
+    if resultado is None or montar_notificacao(tarefa, resultado) is None:
         return
     threading.Thread(
         target=notificar_resultado, args=(db_factory, tarefa, resultado), name="radar-push", daemon=True
