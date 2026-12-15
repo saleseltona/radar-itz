@@ -573,9 +573,43 @@
     return naoSincronizado() +
       '<div class="mt-carousel" id="mt-carousel" role="region" aria-roledescription="carrossel" aria-label="Indicadores">' + cards + '</div>' +
       '<div class="mt-dots" id="mt-dots" aria-hidden="true">' + dots + '</div>' +
+      htmlFases(d.fases) +
       cobHtml +
       '<h2 class="mt-h2">Comparativo anual</h2>' + cmpAnual +
       (comp.motivo ? '<p class="mt-note">' + esc(comp.motivo) + '</p>' : '');
+  }
+
+  // Do contrato ao pagamento: fases separadas, com fonte e data (src/transparencia_fases.py).
+  function htmlFases(f) {
+    if (!f) { return ''; }
+    var c = f.contratado || {};
+    var pn = c.pncp || {};
+    var fi = c.fiorilli || {};
+    function fonte(nome, em) {
+      return '<span class="mt-sub">Fonte: ' + esc(nome || '') + ' • ' + esc(em ? 'dados de ' + dataHora(em) : 'sem data de atualização') + '</span>';
+    }
+    function v(x) { return x === null || x === undefined ? 'sem dados' : abbr(x); }
+    var contr = '<div class="mt-card"><span class="mt-lbl">Contratado</span>' +
+      '<dl class="mt-kv mt-num"><dt>PNCP (' + num(pn.qtd) + ')</dt><dd>' + esc(v(pn.valor)) + '</dd>' +
+      '<dt>Fiorilli (' + num(fi.qtd) + ')</dt><dd>' + esc(v(fi.valor)) + '</dd></dl>' +
+      fonte(pn.fonte, pn.atualizado_em) + fonte(fi.fonte, fi.atualizado_em) +
+      '<span class="mt-sub">' + esc(c.explicacao || '') + '</span></div>';
+    var exec = (f.execucao || []).map(function (x) {
+      var p = x.pct_dotacao;
+      return '<div class="mt-card"><div class="mt-row"><span class="mt-lbl">' + esc(x.rotulo) + '</span>' +
+        '<span class="mt-val mt-num"' + (x.fase === 'pago' ? ' style="color:var(--mt-accent)"' : '') + '>' + esc(v(x.valor)) + '</span></div>' +
+        (p !== null && p !== undefined && x.fase !== 'dotacao' ? '<div class="mt-bar' + (x.fase === 'pago' ? '' : ' is-blue') + '" role="img" aria-label="' + esc(pct(p)) + ' da dotação"><i style="width:' + barW(p) + '%"></i></div><span class="mt-sub mt-num">' + esc(pct(p)) + ' da dotação</span>' : '') +
+        '<span class="mt-sub">' + esc(x.explicacao || '') + '</span></div>';
+    }).join('');
+    var parados = (f.parados || []).map(function (p) {
+      return '<dt>' + esc(p.rotulo) + '</dt><dd>' + esc(abbr(p.valor)) + '</dd>';
+    }).join('');
+    return '<h2 class="mt-h2">Do contrato ao pagamento</h2>' +
+      '<p class="mt-note">' + esc(f.periodo || '') + '. Contratado, empenhado, liquidado e pago são números diferentes.</p>' +
+      contr + exec +
+      '<div class="mt-card">' + fonte(f.execucao_fonte, f.execucao_atualizado_em) +
+      (parados ? '<dl class="mt-kv mt-num">' + parados + '</dl>' : '') + '</div>' +
+      (f.aviso ? '<p class="mt-note">' + esc(f.aviso) + '</p>' : '');
   }
 
   function ligarCarrossel() {
