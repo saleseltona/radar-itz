@@ -106,6 +106,48 @@ class TestCorrecoesColeta(unittest.TestCase):
         fonte = self.db.get_fonte_by_url(self.fontes[0]["url"])
         self.assertEqual(fonte["situacao_funcionamento"], "Falha na Graph API")
 
+    def _tres_perfis(self):
+        return self.fontes + [
+            {**self.fontes[0], "nome": "Câmara", "url": "https://www.instagram.com/camaraimperatrizma/"},
+            {**self.fontes[0], "nome": "PM", "url": "https://www.instagram.com/pmmaoficial/"},
+        ]
+
+    def test_instagram_app_bloqueado_para_no_primeiro_perfil_e_grava_um_erro_resumo(self) -> None:
+        from src.instagram_client import InstagramGraphError
+
+        fontes = self._tres_perfis()
+        for f in fontes[1:]:
+            self.sm.register_new_source(nome=f["nome"], tipo="Instagram", url=f["url"])
+        env = {"INSTAGRAM_GRAPH_TOKEN": "tok", "INSTAGRAM_BUSINESS_ACCOUNT_ID": "1784"}
+        erro = InstagramGraphError("HTTP 400 na Graph API: API access blocked.", afeta_todos=True)
+        with mock.patch.dict(os.environ, env), \
+                mock.patch("src.search_engine.fetch_recent_media", side_effect=erro) as fetch:
+            itens = self.engine.run_instagram_checks("EXEC-T", fontes)
+        self.assertEqual(itens, [])
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(self._count("erros_coleta"), 2)  # o do 1º perfil + um resumo dos 2 pulados
+        for f in fontes:
+            fonte = self.db.get_fonte_by_url(f["url"])
+            self.assertEqual(fonte["situacao_funcionamento"], "Falha na Graph API")
+            self.assertIn("API access blocked", fonte["erro_identificado"])
+
+    def test_instagram_erro_de_um_perfil_nao_interrompe_os_outros(self) -> None:
+        from src.instagram_client import InstagramGraphError
+
+        fontes = self._tres_perfis()
+        for f in fontes[1:]:
+            self.sm.register_new_source(nome=f["nome"], tipo="Instagram", url=f["url"])
+        env = {"INSTAGRAM_GRAPH_TOKEN": "tok", "INSTAGRAM_BUSINESS_ACCOUNT_ID": "1784"}
+        efeitos = [InstagramGraphError("HTTP 400 na Graph API: Invalid user id"), [], []]
+        with mock.patch.dict(os.environ, env), \
+                mock.patch("src.search_engine.fetch_recent_media", side_effect=efeitos) as fetch:
+            self.engine.run_instagram_checks("EXEC-T", fontes)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(self._count("erros_coleta"), 1)
+        self.assertEqual(
+            self.db.get_fonte_by_url(fontes[2]["url"])["situacao_funcionamento"], "Ativa (API Oficial)"
+        )
+
     def test_username_from_url(self) -> None:
         self.assertEqual(username_from_url("https://www.instagram.com/bombeiros.cbmma193/"), "bombeiros.cbmma193")
 

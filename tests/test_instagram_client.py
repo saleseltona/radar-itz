@@ -42,6 +42,21 @@ class TestInstagramClient(unittest.TestCase):
                 fetch_recent_media("prefeituradeimperatriz", "1784", "EAAfalso")
         self.assertIn("instagram_manage_insights", str(ctx.exception))
 
+    def test_api_access_blocked_aponta_o_app_e_afeta_todos(self) -> None:
+        erro = _http_error(400, {"error": {"message": "API access blocked.", "code": 200, "type": "OAuthException"}})
+        with mock.patch("urllib.request.urlopen", side_effect=erro):
+            with self.assertRaises(InstagramGraphError) as ctx:
+                fetch_recent_media("prefeituradeimperatriz", "1784", "EAAfalso")
+        self.assertIn("bloqueou o acesso do app", str(ctx.exception))
+        self.assertTrue(ctx.exception.afeta_todos)
+
+    def test_perfil_nao_encontrado_afeta_so_o_perfil(self) -> None:
+        erro = _http_error(400, {"error": {"message": "Invalid user id", "code": 110}})
+        with mock.patch("urllib.request.urlopen", side_effect=erro):
+            with self.assertRaises(InstagramGraphError) as ctx:
+                fetch_recent_media("perfilpessoal", "1784", "EAAfalso")
+        self.assertFalse(ctx.exception.afeta_todos)
+
 
 if __name__ == "__main__":
     unittest.main()
