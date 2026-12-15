@@ -243,7 +243,9 @@ async function arquivarSelecionadas() {
 })();
 
 function arquivarPauta(idPauta) {
-  return arquivarPautas([idPauta]);
+  // Card com o mesmo fato em várias matérias: arquiva o grupo inteiro (o fato sai do feed).
+  const ids = typeof radarGrupoIds === 'function' ? radarGrupoIds(idPauta) : [idPauta];
+  return arquivarPautas(ids, ids.length > 1 ? `Fato arquivado (${ids.length} matérias).` : undefined);
 }
 
 function restaurarPautaArquivada(idPauta) {

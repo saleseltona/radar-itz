@@ -37,7 +37,7 @@ python scripts/backfill_evidencias.py [--dry-run]
 
 GET: `/`, `/dashboard`, `/manifest.webmanifest`, `/sw.js`, `/apple-touch-icon.png`, `/api/push/chave-publica`, `/api/auto-atualizar`, `/api/pautas`, `/api/pautas/arquivadas`, `/api/stats`, `/api/telemetria`, `/api/clipping`, `/api/export/csv`, `/export/pautas.csv`, `/api/fontes`, `/api/pendencias`, `/api/pncp/contratos`, `/api/pncp/resumo`, `/api/pncp/estatisticas`, `/api/pncp/export/csv`, `/api/pncp/retificacoes`, `/api/pncp/ignorados`, `/api/transparencia/resumo`, `/api/transparencia/cruzamento`, `/api/transparencia/dispensas`, `/api/transparencia/export/csv`.
 
-POST: `/api/push/inscrever`, `/api/push/cancelar`, `/api/push/testar`, `/api/auto-atualizar`, `/api/auto-atualizar/abrir` (pública), `/api/executar`, `/api/pncp/sync`, `/api/transparencia/sync`, `/api/pncp/retificar`, `/api/pncp/ignorar`, `/api/pautas/arquivar`, `/api/pautas/arquivar-lote`, `/api/fontes`.
+POST: `/api/pautas/separar`, `/api/push/inscrever`, `/api/push/cancelar`, `/api/push/testar`, `/api/auto-atualizar`, `/api/auto-atualizar/abrir` (pública), `/api/executar`, `/api/pncp/sync`, `/api/transparencia/sync`, `/api/pncp/retificar`, `/api/pncp/ignorar`, `/api/pautas/arquivar`, `/api/pautas/arquivar-lote`, `/api/fontes`.
 
 ## Deploy
 
@@ -70,6 +70,8 @@ Situação das execuções: `run_radar_cycle` grava `CONCLUIDA`, `PARCIAL` (mais
 Checagem de rede: antes da coleta, `main.py` testa DNS; sem rede a execução termina como `SEM_REDE` com um único erro (`RADAR_SKIP_NETWORK_CHECK=1` desliga).
 
 Instagram: só coleta com `INSTAGRAM_GRAPH_TOKEN` + `INSTAGRAM_BUSINESS_ACCOUNT_ID` (Graph API Business Discovery, `src/instagram_client.py`); funciona apenas para perfis Empresa/Criador. Versão em `INSTAGRAM_GRAPH_API_VERSION` (padrão `v27.0`); tokens `IGAA...` (Login do Instagram) são recusados com mensagem clara, pois o Business Discovery exige token de usuário do Facebook (`EAA...`). Configuração do app Meta em `docs/instagram-graph-api.md`. Sem as duas variáveis, a fonte fica "Aguardando credencial" e não gera erro em `erros_coleta`.
+
+Mesmo fato em várias pautas: `src/agrupamento.py` (na leitura, sem gravar) dá `grupo_fato` (id da líder, maior nota) e `grupo_tamanho` às pautas ativas de `/api/pautas` que tratam do mesmo fato: datas a até 7 dias e (critério da cascata ou 3+ palavras de conteúdo em comum cobrindo 70% do título menor). Só compara pares com palavra rara, URL ou documento em comum. O painel (`static/painel/painel_grupos.js`) mostra um card por fato com "Mesmo fato em mais N matérias" (fonte, título, link e "Separar"); arquivar o card arquiva o grupo. `POST /api/pautas/separar` (`{id_pauta, desfazer?}`) grava em `id_pauta_relacionada` (próprio id = separada; id de outra = junta manual).
 
 Evidências: cada item de `pautas.evidencias_verificadas` é gravado também na tabela `evidencias` (`src/evidence_store.py`).
 
