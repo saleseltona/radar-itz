@@ -22,7 +22,7 @@ from src.config import (
 )
 from src.database import RadarDatabase
 from src.error_monitor import ErrorMonitor
-from src.instagram_client import GRAPH_API_VERSION, InstagramGraphError, fetch_recent_media, username_from_url
+from src.instagram_client import GRAPH_API_VERSION, GRAPH_BASE_URL, InstagramGraphError, fetch_recent_media, username_from_url
 from src.geo_classificador import manter_item_da_cascata
 from src.live_news import LiveNewsFetcher
 from src.page_collector import ORIGEM_COPIA_VERIFICADA, PageCollector
@@ -104,10 +104,26 @@ class SearchEngine:
         graph_token = os.environ.get("INSTAGRAM_GRAPH_TOKEN", "").strip()
         business_id = os.environ.get("INSTAGRAM_BUSINESS_ACCOUNT_ID", "").strip()
         resultados: List[Dict[str, Any]] = []
+        # Erro de app/token/limite da conta: os demais perfis falhariam igual. Para de chamar a API,
+        # marca cada perfil com o mesmo motivo e grava um único erro do ciclo em erros_coleta.
+        erro_geral: Optional[str] = None
+        nao_consultados = 0
 
         for fonte in fontes_instagram:
             url = fonte.get("url", "")
             nome = fonte.get("nome", "Instagram Perfil")
+
+            if erro_geral is not None:
+                nao_consultados += 1
+                self.source_manager.update_source_status(
+                    url=url,
+                    status="Falha na Graph API",
+                    sucesso=False,
+                    erro=erro_geral,
+                    proxima_acao="Resolver o bloqueio do app/token na Meta; o perfil não foi consultado neste ciclo",
+                    metodo=f"Meta Graph API {GRAPH_API_VERSION}",
+                )
+                continue
 
             if not graph_token or not business_id:
                 # Falta de configuração não é falha de coleta: fica registrada só na situação da fonte,
@@ -132,6 +148,8 @@ class SearchEngine:
                 midias = fetch_recent_media(username_from_url(url), business_id, graph_token)
             except InstagramGraphError as e:
                 msg = mask_secrets(str(e))
+                if getattr(e, "afeta_todos", False):
+                    erro_geral = msg
                 self.source_manager.update_source_status(
                     url=url,
                     status="Falha na Graph API",
@@ -172,6 +190,17 @@ class SearchEngine:
                 sucesso=True,
                 proxima_acao="Manter token atualizado periodicamente",
                 metodo=f"Meta Graph API {GRAPH_API_VERSION}",
+            )
+
+        if nao_consultados:
+            self.error_monitor.record_error(
+                id_execucao=id_execucao,
+                componente="MonitorInstagram",
+                alvo_url=GRAPH_BASE_URL,
+                mensagem=(
+                    f"{nao_consultados} perfil(is) do Instagram não consultado(s) neste ciclo pelo mesmo motivo: "
+                    f"{erro_geral}"
+                ),
             )
 
         return resultados
