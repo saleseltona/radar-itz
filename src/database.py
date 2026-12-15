@@ -1011,6 +1011,65 @@ class RadarDatabase:
                 ),
             )
 
+    def get_pendencia(self, id_pauta: str) -> Optional[Dict[str, Any]]:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM pendencias_apuracao WHERE id_pauta = ?", (id_pauta,)).fetchone()
+            return dict(row) if row else None
+
+    def listar_fila_apuracao(self, status: Sequence[str]) -> List[Dict[str, Any]]:
+        """Pendências com status da fila, com título, fonte e link da pauta (sem ler a tabela inteira)."""
+        if not status:
+            return []
+        marcas = ",".join("?" for _ in status)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT pa.*, p.titulo_jornalistico, p.prioridade, p.pontuacao_editorial, p.fonte_principal,
+                       p.url_original, p.data_publicacao, p.nivel_verificacao
+                FROM pendencias_apuracao pa
+                JOIN pautas p ON pa.id_pauta = p.id_pauta
+                WHERE pa.status_apuracao IN ({marcas})
+                ORDER BY pa.data_atualizacao DESC, pa.id_pauta ASC
+                """,
+                list(status),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def definir_status_apuracao(
+        self, id_pauta: str, status: str, campos: Dict[str, str], padrao: Dict[str, str]
+    ) -> None:
+        """Muda o status (e os campos editados) da pendência; cria a linha se a pauta não tinha."""
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        with self.connect() as conn:
+            existe = conn.execute(
+                "SELECT 1 FROM pendencias_apuracao WHERE id_pauta = ?", (id_pauta,)
+            ).fetchone()
+            if not existe:
+                conn.execute(
+                    """
+                    INSERT INTO pendencias_apuracao (
+                        id_pauta, questao_pendente, documento_necessario, instituicao_ou_pessoa_a_consultar,
+                        evidencia_ja_disponivel, proxima_acao, status_apuracao, data_atualizacao
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        id_pauta,
+                        padrao.get("questao_pendente", ""),
+                        padrao.get("documento_necessario", ""),
+                        padrao.get("instituicao_ou_pessoa_a_consultar", ""),
+                        padrao.get("evidencia_ja_disponivel", ""),
+                        padrao.get("proxima_acao", ""),
+                        status,
+                        now_iso,
+                    ),
+                )
+            sets = {"status_apuracao": status, "data_atualizacao": now_iso, **campos}
+            conn.execute(
+                "UPDATE pendencias_apuracao SET " + ", ".join(f"{k} = ?" for k in sets) + " WHERE id_pauta = ?",
+                [*sets.values(), id_pauta],
+            )
+            conn.commit()
+
     def contar_pendencias(self) -> int:
         with self.connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM pendencias_apuracao").fetchone()[0])

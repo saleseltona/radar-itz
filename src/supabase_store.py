@@ -1007,6 +1007,47 @@ class SupabaseDatabase:
         rows.sort(key=lambda r: str(r.get("id_pauta") or ""))
         return rows
 
+    def get_pendencia(self, id_pauta: str) -> Optional[Dict[str, Any]]:
+        rows = self.client.select(
+            "pendencias_apuracao", params={"id_pauta": f"eq.{id_pauta}", "limit": "1"}, fetch_all=False
+        )
+        return rows[0] if rows else None
+
+    def listar_fila_apuracao(self, status: Sequence[str]) -> List[Dict[str, Any]]:
+        """Só as pendências da fila (filtro no banco) + as pautas delas por id."""
+        if not status:
+            return []
+        lista = ",".join('"' + s.replace('"', "") + '"' for s in status)
+        pend = self.client.select(
+            "pendencias_apuracao",
+            params={"status_apuracao": f"in.({lista})", "order": "data_atualizacao.desc"},
+        )
+        pautas = {str(p.get("id_pauta") or ""): p for p in self.get_pautas_por_ids([r.get("id_pauta") for r in pend])}
+        saida: List[Dict[str, Any]] = []
+        for r in pend:
+            p = pautas.get(str(r.get("id_pauta") or ""))
+            if p is None:
+                continue
+            item = dict(r)
+            for k in ("titulo_jornalistico", "prioridade", "pontuacao_editorial", "fonte_principal",
+                      "url_original", "data_publicacao", "nivel_verificacao"):
+                item[k] = p.get(k)
+            saida.append(item)
+        return saida
+
+    def definir_status_apuracao(
+        self, id_pauta: str, status: str, campos: Dict[str, str], padrao: Dict[str, str]
+    ) -> None:
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        dados = {"status_apuracao": status, "data_atualizacao": now_iso, **campos}
+        if self.get_pendencia(id_pauta) is None:
+            linha = {"id_pauta": id_pauta, **{k: padrao.get(k, "") for k in (
+                "questao_pendente", "documento_necessario", "instituicao_ou_pessoa_a_consultar",
+                "evidencia_ja_disponivel", "proxima_acao")}, **dados}
+            self.client.upsert("pendencias_apuracao", [linha], on_conflict="id_pauta")
+            return
+        self.client.patch("pendencias_apuracao", {"id_pauta": f"eq.{id_pauta}"}, dados)
+
     def contar_pendencias(self) -> int:
         return self.client.count("pendencias_apuracao")
 
