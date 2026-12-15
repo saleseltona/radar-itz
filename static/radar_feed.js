@@ -190,10 +190,15 @@
     }, true);
   }
 
-  // ---- Atalho do app instalado: /?aba=feed abre direto nesta aba.
+  // ---- O Radar abre no Feed: sem ?aba (ou com ?aba=feed) vai direto para esta aba.
+  // ?aba=painel abre o painel completo; links com âncora de outra seção (ex.: /#pncp do aviso
+  // de contratos) também não são desviados.
   function abrirPorLink() {
     var q = new URLSearchParams(window.location.search);
-    if (q.get('aba') === 'feed' && typeof window.switchMainView === 'function') {
+    var aba = q.get('aba');
+    var hash = (window.location.hash || '').replace('#', '');
+    var outraSecao = hash && hash !== 'pautas' && hash !== 'alertas';
+    if ((aba === 'feed' || (!aba && !outraSecao)) && typeof window.switchMainView === 'function') {
       window.switchMainView('feed', $('nav-btn-feed'));
     }
   }

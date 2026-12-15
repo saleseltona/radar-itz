@@ -4,7 +4,7 @@
   "description": "Pautas, clipping e contratos do PNCP de Imperatriz (MA), com avisos de novidades.",
   "lang": "pt-BR",
   "id": "/",
-  "start_url": "/",
+  "start_url": "/?aba=feed",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

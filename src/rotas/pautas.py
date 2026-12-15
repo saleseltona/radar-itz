@@ -14,6 +14,7 @@ from src.feed_cascata import montar_feed
 from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
+from src import busca_pautas
 from src.triagem import classificar as classificar_triagem, hoje_imperatriz, ordenar_por_relevancia
 
 from src.rotas.comum import (
@@ -26,6 +27,7 @@ from src.rotas.comum import (
 ROTAS_GET = {
     "/api/pautas": "_get_pautas",
     "/api/pautas/arquivadas": "_get_pautas_arquivadas",
+    "/api/pautas/busca": "_get_pautas_busca",
     "/api/pautas/cascata": "_get_pautas_cascata",
     "/api/stats": "_get_stats",
     "/api/clipping": "_get_clipping",
@@ -107,6 +109,24 @@ class RotasPautas:
             self.send_json_response(paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str))
             return
         self.send_json_response(pautas)
+
+    def _get_pautas_busca(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
+        """Busca em todas as pautas, ativas e arquivadas (src/busca_pautas.py). `?q=` e `?limite=`."""
+        q = query.get("q", [""])[0].strip()
+        try:
+            limite = int(query.get("limite", [str(busca_pautas.LIMITE_PADRAO)])[0])
+        except ValueError:
+            limite = busca_pautas.LIMITE_PADRAO
+        if len(q) < 2:
+            self.send_json_response({"q": q, "termos": [], "total": 0, "itens": []})
+            return
+        res = busca_pautas.buscar(db.get_all_pautas(incluir_arquivadas=True), q, limite)
+        hoje = hoje_imperatriz()
+        res["itens"] = [
+            dict({k: v for k, v in p.items() if k not in CAMPOS_FORA_DO_PAINEL}, triagem=classificar_triagem(p, hoje))
+            for p in res["itens"]
+        ]
+        self.send_json_response(res)
 
     def _get_pautas_cascata(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
         """Feed em cascata geográfica: ids na ordem do feed, nível, motivo do fallback e contadores.

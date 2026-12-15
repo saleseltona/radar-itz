@@ -55,7 +55,8 @@ class TestAbaFeed(unittest.TestCase):
         self.assertIn("radarAutoAtualizar", self.js)
         self.assertIn("loadPautasAndStats", self.js)
         self.assertIn("(max-width: 768px)", self.js)
-        self.assertIn("q.get('aba') === 'feed'", self.js)
+        # O Radar abre no Feed: sem ?aba ou com ?aba=feed; ?aba=painel abre o painel completo.
+        self.assertIn("aba === 'feed' || (!aba && !outraSecao)", self.js)
 
     def test_manifest_tem_atalho_do_feed(self) -> None:
         m = json.loads((STATIC / "manifest.webmanifest").read_text(encoding="utf-8"))

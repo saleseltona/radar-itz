@@ -35,7 +35,7 @@ python scripts/backfill_evidencias.py [--dry-run]
 
 ## Rotas HTTP
 
-GET: `/`, `/dashboard`, `/manifest.webmanifest`, `/sw.js`, `/apple-touch-icon.png`, `/api/push/chave-publica`, `/api/auto-atualizar`, `/api/pautas`, `/api/pautas/arquivadas`, `/api/stats`, `/api/telemetria`, `/api/clipping`, `/api/export/csv`, `/export/pautas.csv`, `/api/fontes`, `/api/pendencias`, `/api/pncp/contratos`, `/api/pncp/resumo`, `/api/pncp/estatisticas`, `/api/pncp/export/csv`, `/api/pncp/retificacoes`, `/api/pncp/ignorados`, `/api/transparencia/resumo`, `/api/transparencia/cruzamento`, `/api/transparencia/dispensas`, `/api/transparencia/export/csv`.
+GET: `/` (abre no Feed), `/dashboard`, `/manifest.webmanifest`, `/sw.js`, `/apple-touch-icon.png`, `/api/push/chave-publica`, `/api/auto-atualizar`, `/api/pautas`, `/api/pautas/arquivadas`, `/api/pautas/busca`, `/api/stats`, `/api/telemetria`, `/api/clipping`, `/api/export/csv`, `/export/pautas.csv`, `/api/fontes`, `/api/pendencias`, `/api/pncp/contratos`, `/api/pncp/resumo`, `/api/pncp/estatisticas`, `/api/pncp/export/csv`, `/api/pncp/retificacoes`, `/api/pncp/ignorados`, `/api/transparencia/resumo`, `/api/transparencia/cruzamento`, `/api/transparencia/dispensas`, `/api/transparencia/export/csv`.
 
 POST: `/api/push/inscrever`, `/api/push/cancelar`, `/api/push/testar`, `/api/auto-atualizar`, `/api/auto-atualizar/abrir` (pública), `/api/executar`, `/api/pncp/sync`, `/api/transparencia/sync`, `/api/pncp/retificar`, `/api/pncp/ignorar`, `/api/pautas/arquivar`, `/api/pautas/arquivar-lote`, `/api/fontes`.
 
@@ -70,6 +70,8 @@ Situação das execuções: `run_radar_cycle` grava `CONCLUIDA`, `PARCIAL` (mais
 Checagem de rede: antes da coleta, `main.py` testa DNS; sem rede a execução termina como `SEM_REDE` com um único erro (`RADAR_SKIP_NETWORK_CHECK=1` desliga).
 
 Instagram: só coleta com `INSTAGRAM_GRAPH_TOKEN` + `INSTAGRAM_BUSINESS_ACCOUNT_ID` (Graph API Business Discovery, `src/instagram_client.py`); funciona apenas para perfis Empresa/Criador. Versão em `INSTAGRAM_GRAPH_API_VERSION` (padrão `v27.0`); tokens `IGAA...` (Login do Instagram) são recusados com mensagem clara, pois o Business Discovery exige token de usuário do Facebook (`EAA...`). Configuração do app Meta em `docs/instagram-graph-api.md`. Sem as duas variáveis, a fonte fica "Aguardando credencial" e não gera erro em `erros_coleta`.
+
+Início e busca: o Radar abre no Feed (`radar_feed.js` `abrirPorLink`: sem `?aba` ou com `?aba=feed`; `?aba=painel` ou âncora de outra seção, como `/#pncp`, não desviam; `start_url` do manifest é `/?aba=feed`). A caixa de busca filtra os cards sem acento e por termo (todos precisam aparecer; "entre aspas" = frase). Com 3+ letras, `static/painel/painel_busca.js` chama `GET /api/pautas/busca?q=&limite=` (`src/busca_pautas.py`: ativas e arquivadas, texto inteiro, título pesa mais, devolve `busca_trecho`) e mostra "Em todo o Radar" com o que não está no feed visível; tocar abre o dossiê.
 
 Evidências: cada item de `pautas.evidencias_verificadas` é gravado também na tabela `evidencias` (`src/evidence_store.py`).
 
