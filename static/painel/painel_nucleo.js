@@ -549,7 +549,9 @@ function updateCategoryCounts() {
 
 function filterPautas() {
   const searchEl = document.getElementById('stitch-search-input');
-  const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
+  const q = searchEl ? searchEl.value.trim() : '';
+  // Busca sem acento e por termo (todos precisam aparecer); "entre aspas" = frase exata.
+  const termos = typeof radarBuscaTermos === 'function' ? radarBuscaTermos(q) : (q ? [q.toLowerCase()] : []);
   const timeFiltered = getTimeFilteredPautas();
 
   const passa = p => {
@@ -560,14 +562,14 @@ function filterPautas() {
       matchCat = (p.categoria === currentCategory);
     }
 
-    const matchQ = (!q ||
-      (p.titulo_jornalistico && p.titulo_jornalistico.toLowerCase().includes(q)) ||
-      (p.resumo_3_linhas && p.resumo_3_linhas.toLowerCase().includes(q)) ||
-      (p.bairros_locais_instituicoes && p.bairros_locais_instituicoes.toLowerCase().includes(q)) ||
-      (p.fonte_principal && p.fonte_principal.toLowerCase().includes(q)) ||
-      (p.angulo_jornalistico && p.angulo_jornalistico.toLowerCase().includes(q)) ||
-      (p.identificadores_documentos && p.identificadores_documentos.toLowerCase().includes(q))
-    );
+    let matchQ = true;
+    if (termos.length) {
+      const alvo = typeof radarSemAcento === 'function'
+        ? radarSemAcento([p.titulo_jornalistico, p.resumo_3_linhas, p.bairros_locais_instituicoes, p.fonte_principal,
+            p.fontes_complementares, p.angulo_jornalistico, p.identificadores_documentos, p.municipio, p.tema_especifico].join(' \n '))
+        : [p.titulo_jornalistico, p.resumo_3_linhas].join(' ').toLowerCase();
+      matchQ = termos.every(t => alvo.includes(t));
+    }
     return matchCat && matchQ;
   };
 
@@ -593,6 +595,8 @@ function filterPautas() {
 
   limiteCards = CARDS_POR_VEZ;
   renderCards(filtered);
+  // Busca no servidor (ativas fora do filtro e arquivadas): painel_busca.js.
+  if (typeof radarBuscaAgendar === 'function') radarBuscaAgendar(q, ultimasPautasVisiveis);
 }
 
 function mostrarMaisPautas() {
