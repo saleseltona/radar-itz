@@ -765,6 +765,16 @@ class SupabaseDatabase:
         existentes = {str(r.get("id_pauta") or "") for r in rows}
         return [pid for pid in pids if pid in existentes]
 
+    def definir_pauta_relacionada(self, id_pauta: str, valor: str) -> bool:
+        """Grava `id_pauta_relacionada` (agrupamento do mesmo fato). False se a pauta não existe."""
+        rows = self.client.select(
+            "pautas", params={"id_pauta": f"eq.{id_pauta}", "select": "id_pauta"}, fetch_all=False
+        )
+        if not rows:
+            return False
+        self.client.patch("pautas", {"id_pauta": f"eq.{id_pauta}"}, {"id_pauta_relacionada": valor or ""})
+        return True
+
     def arquivar_pautas_lote(
         self, ids: List[str], motivo: str = "Arquivada pela redação"
     ) -> List[str]:

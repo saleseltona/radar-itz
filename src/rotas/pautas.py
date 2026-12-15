@@ -14,6 +14,7 @@ from src.feed_cascata import montar_feed
 from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
+from src import agrupamento
 from src import status_fontes
 from src.triagem import classificar as classificar_triagem, hoje_imperatriz, ordenar_por_relevancia
 
@@ -40,6 +41,7 @@ ROTAS_GET = {
 ROTAS_POST = {
     "/api/pautas/arquivar": "_post_pautas_arquivar",
     "/api/pautas/arquivar-lote": "_post_pautas_arquivar_lote",
+    "/api/pautas/separar": "_post_pautas_separar",
     "/api/fontes": "_post_fontes",
 }
 
@@ -89,6 +91,9 @@ class RotasPautas:
         # nada e não muda a nota antiga. Ver src/triagem.py.
         hoje = hoje_imperatriz()
         pautas = [dict(p, triagem=classificar_triagem(p, hoje)) for p in pautas]
+        # Mesmo fato em várias pautas ativas: o painel junta num card só (src/agrupamento.py).
+        if arq_mode == "hide":
+            agrupamento.aplicar(pautas)
         if por_relevancia:
             pautas = ordenar_por_relevancia(pautas)
         if query.get("campos", [""])[0].strip().lower() == "painel":
@@ -301,6 +306,21 @@ class RotasPautas:
         motivo = str(body.get("motivo") or "Arquivada pela redação").strip()
         feitas = db.arquivar_pautas_lote(ids, motivo)
         self.send_json_response({"ok": True, "arquivadas": feitas, "total": len(feitas)})
+
+    def _post_pautas_separar(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Tirar uma pauta do grupo do mesmo fato (ou devolver, com "desfazer": true).
+
+        Grava em `id_pauta_relacionada`: o próprio id = separada; vazio = agrupamento automático.
+        """
+        pid = str(body.get("id_pauta") or "").strip()[:80]
+        if not pid:
+            self.send_json_response({"erro": "Informe id_pauta."}, status=400)
+            return
+        valor = "" if bool(body.get("desfazer")) else pid
+        if not db.definir_pauta_relacionada(pid, valor):
+            self.send_json_response({"erro": "Pauta não encontrada."}, status=404)
+            return
+        self.send_json_response({"ok": True, "id_pauta": pid, "separada": bool(valor)})
 
     def _post_fontes(self, db: Any, body: Dict[str, Any], path: str) -> None:
         """Cadastrar nova fonte pela UI sem modificar código"""
