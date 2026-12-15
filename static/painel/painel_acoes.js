@@ -684,31 +684,57 @@ document.addEventListener('DOMContentLoaded', refreshPncpSyncLabel);
 // ---------------------------
 // Fontes Monitoradas & Cadastro
 // ---------------------------
+// Status real (GET /api/fontes traz `status_real` por fonte, as que falham primeiro).
+const FONTE_ESTADO_CLS = {
+  ok: 'bg-emerald-100 text-emerald-800',
+  falhando: 'bg-error-container text-on-error-container',
+  parada: 'bg-amber-100 text-amber-900',
+  aguardando: 'bg-amber-100 text-amber-900',
+  nunca: 'bg-surface-container text-on-surface-variant',
+};
+function statusFonte(f) {
+  return f.status_real || { estado: 'nunca', rotulo: f.situacao_funcionamento || 'Cadastrada', detalhe: '' };
+}
+function pillFonte(f, extra) {
+  const st = statusFonte(f);
+  return `<span class="px-2 py-0.5 rounded-full ${FONTE_ESTADO_CLS[st.estado] || FONTE_ESTADO_CLS.nunca} ${extra || ''} font-bold shrink-0">${escapeHtml(st.rotulo)}</span>`;
+}
+function resumoFontes(lista) {
+  const n = { ok: 0, falhando: 0, parada: 0, aguardando: 0, nunca: 0 };
+  lista.forEach(f => { const e = statusFonte(f).estado; n[e] = (n[e] || 0) + 1; });
+  return n;
+}
+
 async function loadFontes() {
   try {
     const res = await fetch('/api/fontes');
     fontesData = await res.json();
+    const n = resumoFontes(fontesData);
+    const problemas = n.falhando + n.parada;
     const badge = document.getElementById('fontes-right-badge');
-    if (badge) badge.innerText = `${fontesData.length} Ativas`;
+    if (badge) {
+      badge.innerText = problemas ? `${problemas} com problema` : `${n.ok} de ${fontesData.length} ok`;
+      badge.classList.toggle('bg-error-container', problemas > 0);
+      badge.classList.toggle('text-on-error-container', problemas > 0);
+      badge.classList.toggle('bg-primary-fixed', !problemas);
+      badge.classList.toggle('text-on-primary-fixed', !problemas);
+    }
+    const pill = document.getElementById('sidebar-fontes-pill');
+    if (pill) pill.innerText = problemas ? `${n.ok}/${fontesData.length} ok` : `${fontesData.length} Fontes`;
 
     const preview = document.getElementById('fontes-preview-list');
     if (!preview) return;
-    // Prioriza mostrar mistura de portais ativos + diagnóstico de Instagram
-    const webSources = fontesData.filter(f => !(f.url || '').toLowerCase().includes('instagram.com'));
-    const instaSources = fontesData.filter(f => (f.url || '').toLowerCase().includes('instagram.com'));
-    const sample = [...webSources.slice(0, 4), ...instaSources.slice(0, 2)];
-
+    // As que pedem ação primeiro (a API já ordena); completa com as que funcionam.
+    const sample = fontesData.slice(0, 6);
     preview.innerHTML = sample.map(f => {
-      const isBlocked = (f.situacao_funcionamento || '').toLowerCase().includes('bloqueio') || (f.url || '').toLowerCase().includes('instagram.com');
-      const statusCls = isBlocked ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800';
-      const statusLbl = isBlocked ? 'LOGIN WALL' : 'ONLINE';
+      const st = statusFonte(f);
       return `
-        <a href="${escapeHtml(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer" class="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 transition-colors">
+        <a href="${escapeHtml(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer" class="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 transition-colors" data-estado="${escapeHtml(st.estado)}">
           <div class="min-w-0">
             <p class="font-label-md text-label-md text-on-surface font-semibold truncate">${escapeHtml(f.nome)}</p>
-            <p class="font-body-sm text-body-sm text-on-surface-variant truncate">${escapeHtml(f.tipo)} • ${escapeHtml(f.situacao_funcionamento || 'Cadastrada')}</p>
+            <p class="font-body-sm text-body-sm text-on-surface-variant truncate">${escapeHtml(st.detalhe || f.tipo || '')}</p>
           </div>
-          <span class="px-2 py-0.5 rounded-full ${statusCls} font-label-sm text-label-sm font-bold shrink-0">${statusLbl}</span>
+          ${pillFonte(f, 'font-label-sm text-label-sm')}
         </a>
       `;
     }).join('');
@@ -721,18 +747,18 @@ function openFontesModal() {
   const list = document.getElementById('fontes-modal-list');
   if (list) {
     list.innerHTML = fontesData.map(f => {
-      const isBlocked = (f.situacao_funcionamento || '').toLowerCase().includes('bloqueio') || (f.url || '').toLowerCase().includes('instagram.com');
-      const pillCls = isBlocked ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800';
+      const st = statusFonte(f);
       return `
-        <div class="p-3 rounded-xl bg-surface-container-low border border-surface-container flex flex-col justify-between gap-2">
+        <div class="p-3 rounded-xl bg-surface-container-low border border-surface-container flex flex-col justify-between gap-2" data-estado="${escapeHtml(st.estado)}">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="font-headline-sm text-headline-sm text-on-surface truncate">${escapeHtml(f.nome)}</p>
               <p class="text-[11px] text-on-surface-variant">${escapeHtml(f.tipo)} • Prioridade ${escapeHtml(f.prioridade)}</p>
             </div>
-            <span class="px-2 py-0.5 rounded-full ${pillCls} text-[10px] font-bold shrink-0">${escapeHtml(f.situacao_funcionamento || 'Cadastrada')}</span>
+            ${pillFonte(f, 'text-[10px]')}
           </div>
-          <p class="text-xs text-on-surface-variant">${escapeHtml(f.observacoes_limitacoes || f.erro_identificado || 'Monitoramento regular')}</p>
+          <p class="text-xs ${st.estado === 'falhando' ? 'text-error' : 'text-on-surface-variant'}">${escapeHtml(st.detalhe || f.observacoes_limitacoes || 'Monitoramento regular')}</p>
+          ${st.estado === 'falhando' && f.proxima_acao_recomendada ? `<p class="text-[11px] text-on-surface-variant">O que fazer: ${escapeHtml(f.proxima_acao_recomendada)}</p>` : ''}
           <div class="flex items-center justify-between text-[11px] pt-1 border-t border-surface-container">
             <span class="text-on-surface-variant truncate max-w-[200px]">${escapeHtml(f.temas || '')}</span>
             <a href="${escapeHtml(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer" class="text-primary font-bold hover:underline shrink-0">Visitar ↗</a>

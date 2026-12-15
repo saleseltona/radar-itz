@@ -14,6 +14,7 @@ from src.feed_cascata import montar_feed
 from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
+from src import status_fontes
 from src.triagem import classificar as classificar_triagem, hoje_imperatriz, ordenar_por_relevancia
 
 from src.rotas.comum import (
@@ -162,6 +163,7 @@ class RotasPautas:
             "total_execucoes": total_execucoes,
             "ultima_execucao": ultima_execucao,
             "total_fontes": len(fontes),
+            "fontes_status": status_fontes.resumo(status_fontes.com_status(fontes)),
             "total_pendencias": total_pendencias,
             "pautas_48h": pautas_48h,
             "pautas_7d": pautas_7d,
@@ -203,7 +205,8 @@ class RotasPautas:
 
     def _get_fontes(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
         """Fontes cadastradas"""
-        fontes = db.get_all_fontes()
+        # Cada fonte leva `status_real` (estado, rótulo e detalhe) e as que falham vêm primeiro.
+        fontes = status_fontes.com_status(db.get_all_fontes())
         self.send_json_response(fontes)
 
     def _get_pendencias(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
