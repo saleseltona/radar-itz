@@ -181,6 +181,7 @@ TRIVIAIS = (
 IMPERATRIZ_QUE_NAO_E_A_CIDADE = (
     "imperatriz leopoldinense", "imperatriz leopoldina", "a imperatriz se casou", "serie a imperatriz",
     "a imperatriz e baseada", "musa da imperatriz", "rua da imperatriz", "rua imperatriz", "avenida imperatriz",
+    "escola de samba imperatriz", "presidente da imperatriz", "carnavalesco da imperatriz",
 )
 
 MESES = {

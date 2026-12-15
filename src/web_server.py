@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from main import run_radar_cycle
-from src import token_instagram, web_push
+from src import regras_notificacao, token_instagram, web_push
 from src.auto_refresh import (
     AutoAtualizador,
     TarefaOcupada,
@@ -582,10 +582,12 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
 
     def _handle_push_chave_publica(self) -> None:
         if not web_push.push_configurado():
-            self.send_json_response({"configurado": False, "chave_publica": None})
+            self.send_json_response({"configurado": False, "chave_publica": None, "regras": regras_notificacao.descricao()})
             return
         try:
-            self.send_json_response({"configurado": True, "chave_publica": web_push.chave_publica_vapid()})
+            self.send_json_response(
+                {"configurado": True, "chave_publica": web_push.chave_publica_vapid(), "regras": regras_notificacao.descricao()}
+            )
         except Exception as exc:  # noqa: BLE001
             logger.error("Chave VAPID inválida: %s", mask_secrets(str(exc)))
             self.send_json_response({"configurado": False, "chave_publica": None, "erro": "Chave VAPID inválida."})
@@ -807,7 +809,10 @@ def run_web_server(host: str = "0.0.0.0", port: int = 8000) -> None:
     if agendador_servidor_habilitado(padrao=IS_RENDER):
         iniciar_agendador(
             get_auto_atualizador,
-            extras=[lambda: token_instagram.avisar_se_preciso(RadarAPIHandler.get_db)],
+            extras=[
+                lambda: token_instagram.avisar_se_preciso(RadarAPIHandler.get_db),
+                lambda: regras_notificacao.resumo_se_hora(RadarAPIHandler.get_db),
+            ],
         )
         logger.info("Agendador do servidor ligado (coleta sozinho e envia notificações).")
     try:

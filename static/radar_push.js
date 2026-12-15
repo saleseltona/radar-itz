@@ -13,6 +13,7 @@
   var PAINEL_ID = 'radar-push-painel';
   var chavePublica = null;
   var configurado = null;
+  var regrasTexto = '';
   var registro = null;
   var inscrito = false; // guardado para o toque decidir sem esperar (gesto do usuário no iOS)
 
@@ -136,7 +137,7 @@
     return pegarInscricao().then(function (insc) {
       inscrito = !!insc;
       if (insc && Notification.permission === 'granted') {
-        desenhar('notifications_active', 'Avisos ligados', 'Você recebe avisos de pautas e contratos novos');
+        desenhar('notifications_active', 'Avisos ligados', regrasTexto || 'Você recebe avisos de pautas e contratos novos');
       } else {
         desenhar('notifications', 'Ativar avisos', 'Receber notificação de pautas e contratos novos');
       }
@@ -178,7 +179,7 @@
       return postar('/api/push/testar', {});
     }).then(function () {
       painel('<strong>Notificações ligadas.</strong><p style="margin-top:6px">Enviamos um aviso de teste. ' +
-        'A partir de agora você recebe um aviso quando chegarem pautas novas ou contratos novos do PNCP.</p>');
+        (regrasTexto ? 'Como funcionam os avisos: ' + escapar(regrasTexto) : 'A partir de agora você recebe um aviso quando chegarem pautas novas ou contratos novos do PNCP.') + '</p>');
     });
   }
 
@@ -222,6 +223,7 @@
     }
     if (inscrito && Notification.permission === 'granted') {
       painel('<strong>Avisos ligados neste aparelho.</strong>' +
+        (regrasTexto ? '<p style="margin-top:6px;color:#565e74">' + escapar(regrasTexto) + '</p>' : '') +
         '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
         '<button type="button" data-acao="testar" style="padding:8px 14px;border-radius:999px;background:#004deb;color:#fff;font-weight:600">Enviar teste</button>' +
         '<button type="button" data-acao="desligar" style="padding:8px 14px;border-radius:999px;background:#ffdad6;color:#93000a;font-weight:600">Desligar avisos</button></div>');
@@ -242,6 +244,7 @@
     }).then(function (j) {
       configurado = !!(j && j.configurado);
       chavePublica = j && j.chave_publica;
+      regrasTexto = (j && j.regras && j.regras.texto) || '';
       return atualizarEstado();
     }).catch(function () { /* sem service worker: o painel segue normal */ });
   }

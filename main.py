@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from src import regras_notificacao
 from src.config import (
     BASE_DIR,
     DB_PATH,
@@ -531,6 +532,8 @@ def _executar_ciclo(
             for p in sorted(pautas_novas_salvas, key=lambda p: -float(p.get("pontuacao_editorial") or 0))
             if p.get("id_pauta")
         ],
+        # Só estas viram push na hora (src/regras_notificacao.py); as demais vão para o resumo das 7h.
+        "pautas_novas_criticas": regras_notificacao.criticas(pautas_novas_salvas),
         "pautas_atualizadas": pautas_atualizadas_contador,
         "duplicidades_eliminadas": duplicidades_eliminadas_contador,
         "itens_descartados": itens_descartados_contador,
