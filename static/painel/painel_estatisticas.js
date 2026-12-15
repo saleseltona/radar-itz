@@ -462,7 +462,7 @@ async function loadTranspResumo() {
     const syncPill = document.getElementById('tr-last-sync');
     if (syncPill) {
       syncPill.innerText = meta.ultima_atualizacao
-        ? `Fiorilli atualizado: ${String(meta.ultima_atualizacao).replace('T', ' ').slice(0, 16)}`
+        ? `Fiorilli atualizado: ${dataFonteTransp(meta.ultima_atualizacao).replace('dados de ', '')}`
         : 'Portal Fiorilli ainda não sincronizado';
     }
 
@@ -497,12 +497,70 @@ async function loadTranspResumo() {
     setTxt('tr-receita-realizacao-pill', `${rec.pct_realizado || 0}% da previsão`);
     setTxt('tr-orgaos-count-pill', `${(desp.por_orgao || []).length} órgãos`);
 
+    renderTranspFases(d.fases);
     renderTranspReceitas(rec, d.comparativo_anual || []);
     renderTranspOrgaos(desp.por_orgao || []);
     populateTranspEntidades(d.entidades_disponiveis || []);
   } catch (err) {
     console.error('Erro ao carregar resumo Transparência:', err);
   }
+}
+
+function dataFonteTransp(iso) {
+  if (!iso) return 'sem data de atualização';
+  const d = new Date(String(iso).replace(' ', 'T'));
+  if (isNaN(d.getTime())) return `dados de ${String(iso).replace('T', ' ').slice(0, 16)}`;
+  return 'dados de ' + d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+// Do contrato ao pagamento: cada fase separada, com fonte e data (src/transparencia_fases.py).
+function renderTranspFases(f) {
+  const box = document.getElementById('tr-fases');
+  if (!box) return;
+  if (!f) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const c = f.contratado || {};
+  const pncp = c.pncp || {};
+  const fio = c.fiorilli || {};
+  const val = v => (v === null || v === undefined) ? 'sem dados' : formatBRL(v);
+  const fonteLinha = (fonte, em) => `<div class="text-[11px] text-on-surface-variant">Fonte: ${escapeHtml(fonte || '')} • ${escapeHtml(dataFonteTransp(em))}</div>`;
+  const fases = (f.execucao || []).map(x => {
+    const pctV = x.pct_dotacao === null || x.pct_dotacao === undefined ? null : Math.max(0, Math.min(100, x.pct_dotacao));
+    const destaque = x.fase === 'pago' ? 'text-primary' : 'text-on-surface';
+    return `
+      <div class="p-3 rounded-lg bg-surface-container-low border border-surface-container flex flex-col gap-1">
+        <span class="font-label-sm text-label-sm uppercase text-on-surface-variant">${escapeHtml(x.rotulo)}</span>
+        <span class="font-bold ${destaque}" style="font-size:18px">${escapeHtml(val(x.valor))}</span>
+        ${pctV !== null ? `<div style="height:6px;border-radius:999px;background:rgba(23,24,27,.08);overflow:hidden"><i style="display:block;height:100%;width:${pctV}%;background:${x.fase === 'pago' ? '#c43d10' : '#17181b'}"></i></div>
+        <span class="text-[11px] text-on-surface-variant">${x.fase === 'dotacao' ? 'base' : String(x.pct_dotacao).replace('.', ',') + '% da dotação'}</span>` : ''}
+        <span class="text-[11px] text-on-surface-variant">${escapeHtml(x.explicacao || '')}</span>
+      </div>`;
+  }).join('');
+  const parados = (f.parados || []).map(p => `<span class="px-2 py-1 rounded-full bg-surface-container text-[11px] font-semibold">${escapeHtml(p.rotulo)}: ${escapeHtml(formatBRL(p.valor))}</span>`).join(' ');
+  box.innerHTML = `
+    <div class="flex items-start justify-between gap-2 flex-wrap">
+      <div>
+        <h2 class="font-headline-sm text-headline-sm text-on-surface">Do contrato ao pagamento</h2>
+        <p class="text-xs text-on-surface-variant">${escapeHtml(f.periodo || '')}. Contratado, empenhado, liquidado e pago são números diferentes: não some nem compare um com o outro sem ler a fonte.</p>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div class="p-3 rounded-lg border border-surface-container flex flex-col gap-1">
+        <span class="font-label-sm text-label-sm uppercase text-on-surface-variant">Contratado no PNCP</span>
+        <span class="font-bold text-on-surface" style="font-size:18px">${escapeHtml(val(pncp.valor))} <span class="text-[11px] font-normal text-on-surface-variant">${pncp.qtd || 0} contratos</span></span>
+        ${fonteLinha(pncp.fonte, pncp.atualizado_em)}
+      </div>
+      <div class="p-3 rounded-lg border border-surface-container flex flex-col gap-1">
+        <span class="font-label-sm text-label-sm uppercase text-on-surface-variant">Contratado no Fiorilli</span>
+        <span class="font-bold text-on-surface" style="font-size:18px">${escapeHtml(val(fio.valor))} <span class="text-[11px] font-normal text-on-surface-variant">${fio.qtd || 0} contratos</span></span>
+        ${fonteLinha(fio.fonte, fio.atualizado_em)}
+      </div>
+    </div>
+    <p class="text-[11px] text-on-surface-variant">${escapeHtml(c.explicacao || '')}</p>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">${fases}</div>
+    ${fonteLinha(f.execucao_fonte, f.execucao_atualizado_em)}
+    ${parados ? `<div class="flex flex-wrap gap-2">${parados}</div>` : ''}
+    ${f.aviso ? `<p class="text-[11px] text-on-surface-variant">${escapeHtml(f.aviso)}</p>` : ''}`;
 }
 
 function renderTranspReceitas(rec, comparativo) {
