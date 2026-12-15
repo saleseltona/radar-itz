@@ -14,6 +14,8 @@ from src.feed_cascata import montar_feed
 from src.geo_classificador import campos_geo_da_pauta, rotulo_escopo
 from src.report_generator import garantir_clipping
 from src.source_manager import SourceManager
+from src import agrupamento
+from src import status_fontes
 from src import busca_pautas
 from src.triagem import classificar as classificar_triagem, hoje_imperatriz, ordenar_por_relevancia
 
@@ -41,6 +43,7 @@ ROTAS_GET = {
 ROTAS_POST = {
     "/api/pautas/arquivar": "_post_pautas_arquivar",
     "/api/pautas/arquivar-lote": "_post_pautas_arquivar_lote",
+    "/api/pautas/separar": "_post_pautas_separar",
     "/api/fontes": "_post_fontes",
 }
 
@@ -90,6 +93,9 @@ class RotasPautas:
         # nada e não muda a nota antiga. Ver src/triagem.py.
         hoje = hoje_imperatriz()
         pautas = [dict(p, triagem=classificar_triagem(p, hoje)) for p in pautas]
+        # Mesmo fato em várias pautas ativas: o painel junta num card só (src/agrupamento.py).
+        if arq_mode == "hide":
+            agrupamento.aplicar(pautas)
         if por_relevancia:
             pautas = ordenar_por_relevancia(pautas)
         if query.get("campos", [""])[0].strip().lower() == "painel":
@@ -182,6 +188,7 @@ class RotasPautas:
             "total_execucoes": total_execucoes,
             "ultima_execucao": ultima_execucao,
             "total_fontes": len(fontes),
+            "fontes_status": status_fontes.resumo(status_fontes.com_status(fontes)),
             "total_pendencias": total_pendencias,
             "pautas_48h": pautas_48h,
             "pautas_7d": pautas_7d,
@@ -223,7 +230,8 @@ class RotasPautas:
 
     def _get_fontes(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
         """Fontes cadastradas"""
-        fontes = db.get_all_fontes()
+        # Cada fonte leva `status_real` (estado, rótulo e detalhe) e as que falham vêm primeiro.
+        fontes = status_fontes.com_status(db.get_all_fontes())
         self.send_json_response(fontes)
 
     def _get_pendencias(self, db: Any, query: Dict[str, List[str]], path: str) -> None:
@@ -318,6 +326,21 @@ class RotasPautas:
         motivo = str(body.get("motivo") or "Arquivada pela redação").strip()
         feitas = db.arquivar_pautas_lote(ids, motivo)
         self.send_json_response({"ok": True, "arquivadas": feitas, "total": len(feitas)})
+
+    def _post_pautas_separar(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Tirar uma pauta do grupo do mesmo fato (ou devolver, com "desfazer": true).
+
+        Grava em `id_pauta_relacionada`: o próprio id = separada; vazio = agrupamento automático.
+        """
+        pid = str(body.get("id_pauta") or "").strip()[:80]
+        if not pid:
+            self.send_json_response({"erro": "Informe id_pauta."}, status=400)
+            return
+        valor = "" if bool(body.get("desfazer")) else pid
+        if not db.definir_pauta_relacionada(pid, valor):
+            self.send_json_response({"erro": "Pauta não encontrada."}, status=404)
+            return
+        self.send_json_response({"ok": True, "id_pauta": pid, "separada": bool(valor)})
 
     def _post_fontes(self, db: Any, body: Dict[str, Any], path: str) -> None:
         """Cadastrar nova fonte pela UI sem modificar código"""

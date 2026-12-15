@@ -336,7 +336,10 @@ function updateHeroAndSidebarStats(stats) {
   setTxt('kpi-total-fontes', `${stats.total_fontes || 22} Fontes`);
   setTxt('kpi-pendencias-sub', `${stats.total_pendencias || 0} dossiês em apuração`);
   setTxt('hero-fontes-count', String(stats.total_fontes || 22));
-  setTxt('sidebar-fontes-pill', `${stats.total_fontes || 22} Fontes`);
+  // Com fontes falhando, o selo mostra quantas funcionam de fato (stats.fontes_status).
+  const fs = stats.fontes_status || null;
+  const probFontes = fs ? (fs.falhando || 0) + (fs.parada || 0) : 0;
+  setTxt('sidebar-fontes-pill', probFontes ? `${fs.ok || 0}/${fs.total} ok` : `${stats.total_fontes || 22} Fontes`);
   setTxt('nav-badge-pautas', String(stats.total_pautas || 0));
   setTxt('nav-badge-fontes', String(stats.total_fontes || 22));
   setTxt('nav-badge-pendencias', String(stats.total_pendencias || 0));
@@ -572,9 +575,12 @@ function filterPautas() {
 
   // "Chegaram agora" vem de todas as ativas (a cascata e o período não escondem o que acabou de
   // chegar); categoria e busca continuam valendo. Abaixo, o feed normal sem repeti-las.
-  ultimasNovas = showingArchivedPautas ? [] : pautasRecemChegadas(pautasData).filter(passa);
+  // Mesmo fato em várias pautas: um card só (painel_grupos.js); as outras vão dentro dele.
+  const colapsar = l => (!showingArchivedPautas && typeof radarGruposColapsar === 'function') ? radarGruposColapsar(l) : l;
+  ultimasNovas = showingArchivedPautas ? [] : colapsar(pautasRecemChegadas(pautasData).filter(passa));
   const idsNovas = new Set(ultimasNovas.map(pautaIdDe));
-  const filtered = timeFiltered.filter(p => passa(p) && !idsNovas.has(pautaIdDe(p)));
+  const gruposNovas = new Set(ultimasNovas.map(p => p.grupo_fato).filter(Boolean));
+  const filtered = colapsar(timeFiltered.filter(p => passa(p) && !idsNovas.has(pautaIdDe(p)) && !(p.grupo_fato && gruposNovas.has(p.grupo_fato))));
   if (notificadasBuscando && [...pautasNotificadas].some(id => idsNovas.has(id))) notificadasBuscando = false;
 
   const total = filtered.length + ultimasNovas.length;
@@ -742,6 +748,7 @@ function cartaoPautaHtml(p) {
               ${escapeHtml(p.resumo_3_linhas)}
             </p>
             ${typeof radarLinhasCascata === 'function' ? radarLinhasCascata(p) : ''}
+            ${typeof radarGrupoHtml === 'function' ? radarGrupoHtml(p) : ''}
           </div>
           ${thumbHtml}
         </div>

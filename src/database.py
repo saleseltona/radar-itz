@@ -726,6 +726,15 @@ class RadarDatabase:
             conn.execute("DELETE FROM pautas_arquivadas WHERE id_pauta = ?", (pid,))
             return self._select_pauta_single_row(conn, pid)
 
+    def definir_pauta_relacionada(self, id_pauta: str, valor: str) -> bool:
+        """Grava `id_pauta_relacionada` (agrupamento do mesmo fato). False se a pauta não existe."""
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE pautas SET id_pauta_relacionada = ? WHERE id_pauta = ?", (valor or "", id_pauta)
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
     def arquivar_pautas_lote(
         self, ids: List[str], motivo: str = "Arquivada pela redação"
     ) -> List[str]:

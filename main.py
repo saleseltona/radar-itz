@@ -20,6 +20,7 @@ from src.config import (
     FONTES_CSV_PATH,
     OUTPUT_DIR,
     get_configured_integrations,
+    is_supabase_configured,
     mask_secrets,
 )
 from src.content_extractor import ContentExtractor, url_http_ou_vazio
@@ -104,6 +105,16 @@ def run_radar_cycle(
     except Exception as exc:
         registrar_falha_execucao(db, id_execucao, start_time, exc)
         raise
+
+
+def exportar_tabelas_csv() -> bool:
+    """CSV de histórico e pendências: sempre no SQLite local; no Supabase só se pedido."""
+    raw = os.environ.get("RADAR_EXPORTAR_TABELAS_CSV", "").strip().lower()
+    if raw in ("1", "true", "sim", "on"):
+        return True
+    if raw in ("0", "false", "nao", "não", "off"):
+        return False
+    return not is_supabase_configured()
 
 
 def calcular_cascata(db: Any, pautas: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -456,9 +467,14 @@ def _executar_ciclo(
 
     # 7. Geração dos Arquivos de Saída Obrigatórios (Seção 12)
     path_pautas_csv = exporter.export_pautas_novas(pautas_novas_salvas, delimiter=delimiter)
-    path_exec_csv = exporter.export_historico_execucoes(delimiter=delimiter)
+    # Histórico e pendências em CSV leem tabelas inteiras e ninguém serve esses arquivos no
+    # servidor (Render + Supabase): lá só saem se RADAR_EXPORTAR_TABELAS_CSV=1.
+    exportar_tabelas = exportar_tabelas_csv()
+    path_exec_csv = exporter.export_historico_execucoes(delimiter=delimiter) if exportar_tabelas else ""
     path_fontes_csv = exporter.export_fontes_status(delimiter=delimiter)
-    path_pendencias_csv = exporter.export_pendencias_apuracao(delimiter=delimiter)
+    path_pendencias_csv = (
+        exporter.export_pendencias_apuracao(delimiter=delimiter) if exportar_tabelas else ""
+    )
     path_consultas_csv = exporter.export_consultas_status(
         search_results.get("relatorio_consultas", []), delimiter=delimiter
     )

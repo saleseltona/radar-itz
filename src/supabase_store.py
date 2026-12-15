@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.config import get_supabase_config, mask_secrets
+from src.espelho_tabelas import EspelhoTabela, espelho_de, params_atendidos
 from src.database import (
     COLUNAS_GEO_PAUTAS,
     IDADE_MINIMA_RECUPERACAO_S,
@@ -208,6 +209,7 @@ class SupabaseRestClient:
         timeout: int = 20,
         transport: Optional[TransportFn] = None,
         cache: Optional[CacheTabelas] = None,
+        espelhos: Optional[Callable[[str, str], Optional[EspelhoTabela]]] = None,
     ) -> None:
         url_clean = (url or "").strip().rstrip("/")
         key_clean = (api_key or "").strip()
@@ -222,6 +224,10 @@ class SupabaseRestClient:
         self.transport: TransportFn = transport or _default_urllib_transport
         # Transporte real usa o cache do processo; testes com transporte falso só usam o que passarem.
         self.cache: Optional[CacheTabelas] = cache if cache is not None else (CACHE_TABELAS if transport is None else None)
+        # Tabelas grandes: espelho local posto em dia só com o que mudou (ver src/espelho_tabelas.py).
+        self.espelhos: Optional[Callable[[str, str], Optional[EspelhoTabela]]] = (
+            espelhos if espelhos is not None else (espelho_de if transport is None else None)
+        )
 
     def _request(
         self,
@@ -298,11 +304,14 @@ class SupabaseRestClient:
         fetch_all: bool = True,
         page_size: int = 1000,
     ) -> List[Dict[str, Any]]:
+        ler: Callable[[], List[Dict[str, Any]]] = lambda: self._select(table, params, fetch_all, page_size)
+        if fetch_all and self.espelhos is not None and params_atendidos(table, params):
+            espelho = self.espelhos(self.base_url, table)
+            if espelho is not None:
+                ler = lambda: espelho.ler(self)  # noqa: E731
         if fetch_all and self.cache is not None and table in TABELAS_COM_CACHE:
-            return self.cache.obter(
-                self.base_url, table, params, lambda: self._select(table, params, fetch_all, page_size)
-            )
-        return self._select(table, params, fetch_all, page_size)
+            return self.cache.obter(self.base_url, table, params, ler)
+        return ler()
 
     def _select(
         self,
@@ -755,6 +764,16 @@ class SupabaseDatabase:
         )
         existentes = {str(r.get("id_pauta") or "") for r in rows}
         return [pid for pid in pids if pid in existentes]
+
+    def definir_pauta_relacionada(self, id_pauta: str, valor: str) -> bool:
+        """Grava `id_pauta_relacionada` (agrupamento do mesmo fato). False se a pauta não existe."""
+        rows = self.client.select(
+            "pautas", params={"id_pauta": f"eq.{id_pauta}", "select": "id_pauta"}, fetch_all=False
+        )
+        if not rows:
+            return False
+        self.client.patch("pautas", {"id_pauta": f"eq.{id_pauta}"}, {"id_pauta_relacionada": valor or ""})
+        return True
 
     def arquivar_pautas_lote(
         self, ids: List[str], motivo: str = "Arquivada pela redação"

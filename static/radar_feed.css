@@ -194,6 +194,22 @@ body.rf-selecionando #pautas-cards-container article button { pointer-events: no
   .rf-novas-buscando .material-symbols-outlined { animation: none; }
 }
 
+/* Mesmo fato em várias matérias (painel_grupos.js) */
+.rg-grupo { margin-top: 8px; border-top: 1px solid rgba(23,24,27,.08); padding-top: 6px; }
+.rg-grupo summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; font-size: 12px; font-weight: 600; color: #c43d10; min-height: 32px; }
+.rg-grupo summary::-webkit-details-marker { display: none; }
+.rg-grupo summary .material-symbols-outlined { font-size: 16px; }
+.rg-resumo { color: #55575e; font-weight: 500; flex-basis: 100%; padding-left: 20px; font-size: 11px; }
+.rg-grupo ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.rg-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #efece5; border-radius: 10px; padding: 8px 10px; }
+.rg-item-txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rg-fonte { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #55575e; }
+.rg-item a { font-size: 13px; font-weight: 600; color: #17181b; line-height: 1.3; }
+.rg-item a:hover { color: #c43d10; text-decoration: underline; }
+.rg-separar { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 6px 10px; min-height: 32px; border-radius: 999px; background: #fff; color: #17181b; border: 1px solid rgba(23,24,27,.12); }
+.rg-separar:hover { background: #fbe4d8; }
+.rg-dica { margin-top: 6px; font-size: 11px; color: #55575e; }
+
 /* Busca em todo o Radar (painel_busca.js) */
 .rb-busca { margin-top: 12px; background: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 0 rgba(23,24,27,.05); }
 .rb-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: #17181b; }
