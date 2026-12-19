@@ -1,0 +1,44 @@
+name: Teste de memória (Linux)
+
+# Só neste ramo de teste: dados inventados, banco falso, sem segredos do projeto.
+on:
+  push:
+    branches: [claude/teste-memoria-linux]
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: original, ref: 60b626de83c9962e9a99424e9494d7113f6ea946, arenas: "" }
+          - { nome: so-arenas, ref: 60b626de83c9962e9a99424e9494d7113f6ea946, arenas: "2" }
+          - { nome: correcao, ref: 59c9b4f8636860f85725a6a5786a30211f168353, arenas: "" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: teste, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: codigo, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14" }
+      - run: pip install -r codigo/requirements.txt
+      - name: Testes do módulo novo
+        if: matrix.nome == 'correcao'
+        working-directory: codigo
+        run: python -m unittest tests.test_memoria -v
+      - name: Medir
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.arenas }}" ]; then export MALLOC_ARENA_MAX=${{ matrix.arenas }}; fi
+          set -o pipefail
+          python teste/scripts/teste_memoria/carga.py codigo ${{ matrix.nome }} | tee saida.txt
+      - name: Resumo
+        if: always()
+        run: |
+          { echo '```'; cat saida.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=${{ matrix.nome }}::$(grep -hE 'RESULTADO|ERROS|sem erros' saida.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
