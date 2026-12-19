@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from main import run_radar_cycle
-from src import token_instagram, web_push
+from src import memoria, token_instagram, web_push
 from src.auto_refresh import (
     AutoAtualizador,
     TarefaOcupada,
@@ -99,6 +99,8 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
             super().handle()
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
+        finally:
+            memoria.devolver_memoria()
 
     @classmethod
     def get_db(cls) -> Any:
@@ -800,6 +802,7 @@ def aquecer_feed_em_segundo_plano(obter_db: Callable[[], Any]) -> None:
 
 
 def run_web_server(host: str = "0.0.0.0", port: int = 8000) -> None:
+    memoria.limitar_arenas()
     server = ThreadingHTTPServer((host, port), RadarAPIHandler)
     logger.info("Radar de Pautas de Imperatriz rodando em http://%s:%d", host, port)
     recuperar_execucoes_presas(RadarAPIHandler.get_db)
