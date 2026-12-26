@@ -22,6 +22,7 @@ from src.config import (
 )
 from src.database import RadarDatabase
 from src.error_monitor import ErrorMonitor
+from src import monid_instagram
 from src.instagram_client import GRAPH_API_VERSION, GRAPH_BASE_URL, InstagramGraphError, fetch_recent_media, username_from_url
 from src.geo_classificador import manter_item_da_cascata
 from src.live_news import LiveNewsFetcher
@@ -101,6 +102,8 @@ class SearchEngine:
         - Registra a tentativa, o motivo conhecido do bloqueio e a ação recomendada.
         - Não declara sucesso se não conseguir acessar as publicações.
         """
+        if monid_instagram.chave():
+            return self._instagram_pelo_monid(id_execucao, fontes_instagram)
         graph_token = os.environ.get("INSTAGRAM_GRAPH_TOKEN", "").strip()
         business_id = os.environ.get("INSTAGRAM_BUSINESS_ACCOUNT_ID", "").strip()
         resultados: List[Dict[str, Any]] = []
@@ -166,24 +169,7 @@ class SearchEngine:
                 )
                 continue
 
-            for m in midias:
-                permalink = m.get("permalink", "")
-                legenda = (m.get("caption") or "").strip()
-                if not permalink or not legenda:
-                    continue
-                titulo = legenda.splitlines()[0][:140]
-                resultados.append(
-                    LiveNewsFetcher._build_news_item(
-                        url=permalink,
-                        titulo=titulo,
-                        desc=legenda,
-                        data_pub=LiveNewsFetcher._parse_pub_date(m.get("timestamp", "")),
-                        source_name=nome,
-                        source_url=url,
-                        consulta_origem="Instagram Graph API",
-                        imagem_capa=m.get("thumbnail_url") or m.get("media_url") or "",
-                    )
-                )
+            resultados += self._itens_do_instagram(midias, nome, url, "Instagram Graph API")
             self.source_manager.update_source_status(
                 url=url,
                 status="Ativa (API Oficial)",
@@ -203,6 +189,80 @@ class SearchEngine:
                 ),
             )
 
+        return resultados
+
+    @staticmethod
+    def _itens_do_instagram(
+        midias: List[Dict[str, Any]], nome: str, url: str, origem: str
+    ) -> List[Dict[str, Any]]:
+        itens: List[Dict[str, Any]] = []
+        for m in midias:
+            permalink = m.get("permalink", "")
+            legenda = (m.get("caption") or "").strip()
+            if not permalink or not legenda:
+                continue
+            itens.append(
+                LiveNewsFetcher._build_news_item(
+                    url=permalink,
+                    titulo=legenda.splitlines()[0][:140],
+                    desc=legenda,
+                    data_pub=LiveNewsFetcher._parse_pub_date(m.get("timestamp", "")),
+                    source_name=nome,
+                    source_url=url,
+                    consulta_origem=origem,
+                    imagem_capa=m.get("thumbnail_url") or m.get("media_url") or "",
+                )
+            )
+        return itens
+
+    def _instagram_pelo_monid(
+        self, id_execucao: str, fontes_instagram: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Lê os perfis pelo Monid (MONID_API_KEY), só os que já passaram do intervalo."""
+        total = len(fontes_instagram)
+        na_hora = [
+            f for f in fontes_instagram
+            if monid_instagram.esta_na_hora(self.db.get_fonte_by_url(f.get("url", "")), total)
+        ]
+        if not na_hora:
+            return []
+        por_perfil = monid_instagram.ler_perfis(
+            [username_from_url(f["url"]) for f in na_hora], monid_instagram.chave()
+        )
+        resultados: List[Dict[str, Any]] = []
+        erro_geral_gravado = False
+        for fonte in na_hora:
+            url, nome = fonte["url"], fonte.get("nome", "Instagram Perfil")
+            lido = por_perfil[username_from_url(url)]
+            if isinstance(lido, monid_instagram.MonidError):
+                msg = mask_secrets(str(lido))
+                self.source_manager.update_source_status(
+                    url=url,
+                    status="Falha na leitura pública",
+                    sucesso=False,
+                    erro=msg,
+                    proxima_acao="O Radar tenta de novo na próxima leitura",
+                    metodo=monid_instagram.METODO,
+                )
+                # Chave, saldo ou limite derrubam todos do mesmo jeito: um erro só por ciclo.
+                if not (lido.afeta_todos and erro_geral_gravado):
+                    self.error_monitor.record_error(
+                        id_execucao=id_execucao,
+                        componente="MonitorInstagram",
+                        alvo_url=url,
+                        mensagem=f"{nome}: {msg}",
+                    )
+                erro_geral_gravado = erro_geral_gravado or lido.afeta_todos
+                continue
+            resultados += self._itens_do_instagram(lido, nome, url, "Instagram (leitura pública)")
+            self.source_manager.update_source_status(
+                url=url,
+                status="Ativa (leitura pública)",
+                sucesso=True,
+                proxima_acao="Nenhuma",
+                metodo=monid_instagram.METODO,
+                observacoes="Leitura não oficial de publicações públicas pelo Monid; pode parar de funcionar.",
+            )
         return resultados
 
     def run_search_queries(

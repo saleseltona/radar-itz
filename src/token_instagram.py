@@ -142,7 +142,8 @@ class MonitorToken:
         token = os.environ.get("INSTAGRAM_GRAPH_TOKEN", "").strip()
         agora_ts = self.relogio()
         agora = datetime.fromtimestamp(agora_ts, timezone.utc)
-        if not token:
+        # Com o Monid ligado o token da Meta não é usado: não há o que avisar.
+        if not token or os.environ.get("MONID_API_KEY", "").strip():
             return {"configurado": False, "nivel": "sem_token", "dias_restantes": None,
                     "expira_em": None, "origem": None, "mensagem": ""}
         with self._lock:
