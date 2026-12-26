@@ -61,6 +61,7 @@ ROTAS_QUE_MUDAM_TRANSPARENCIA = (
     "/api/transparencia/sync",
     "/api/pncp/retificar",
     "/api/pncp/ignorar",
+    "/api/pncp/tema",
 )
 TAREFAS_QUE_MUDAM_TRANSPARENCIA = ("pncp", "fiorilli")
 

@@ -16,7 +16,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 from src.config import DB_PATH, is_supabase_configured
 from src.pncp_analytics import (
     build_pncp_estatisticas,
-    classify_pncp_contrato,
+    aplicar_tema_manual,
     is_fornecedor_cpf,
 )
 
@@ -226,6 +226,12 @@ class RadarDatabase:
                 CREATE TABLE IF NOT EXISTS pncp_ignorados (
                     numero_controle_pncp TEXT PRIMARY KEY,
                     motivo TEXT NOT NULL DEFAULT 'Contrato duplicado no PNCP',
+                    atualizado_em TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS pncp_temas (
+                    numero_controle_pncp TEXT PRIMARY KEY,
+                    categoria TEXT NOT NULL,
                     atualizado_em TEXT NOT NULL
                 );
 
@@ -1352,8 +1358,7 @@ class RadarDatabase:
         d["ignorado"] = bool(d.pop("ignorado_flag", 0))
         d["motivo_ignorado"] = str(d.get("motivo_ignorado") or "")
         d["is_cpf"] = is_fornecedor_cpf(str(d.get("fornecedor_cnpj") or ""))
-        d["categoria_tematica"] = classify_pncp_contrato(d)
-        return d
+        return aplicar_tema_manual(d, d.pop("tema_manual", None))
 
     def _select_pncp_single_row(
         self, conn: sqlite3.Connection, numero_controle_pncp: str
@@ -1365,6 +1370,7 @@ class RadarDatabase:
                    r.valor_original_pncp,
                    COALESCE(r.justificativa, '') AS justificativa_retificacao,
                    CASE WHEN ig.numero_controle_pncp IS NOT NULL THEN 1 ELSE 0 END AS ignorado_flag,
+                       (SELECT t.categoria FROM pncp_temas t WHERE t.numero_controle_pncp = c.numero_controle_pncp) AS tema_manual,
                    COALESCE(ig.motivo, '') AS motivo_ignorado
             FROM pncp_contratos c
             LEFT JOIN pncp_retificacoes r ON c.numero_controle_pncp = r.numero_controle_pncp
@@ -1510,6 +1516,21 @@ class RadarDatabase:
             )
             return self._select_pncp_single_row(conn, ctrl)
 
+    def definir_tema_pncp(self, numero_controle_pncp: str, categoria: str) -> Optional[Dict[str, Any]]:
+        """Corrige o tema de um contrato (vazio volta ao automático). Fica em tabela própria: a sincronização não apaga."""
+        ctrl = (numero_controle_pncp or "").strip()
+        with self.connect() as conn:
+            if not conn.execute("SELECT 1 FROM pncp_contratos WHERE numero_controle_pncp = ?", (ctrl,)).fetchone():
+                return None
+            if categoria:
+                conn.execute(
+                    "INSERT OR REPLACE INTO pncp_temas (numero_controle_pncp, categoria, atualizado_em) VALUES (?, ?, ?)",
+                    (ctrl, categoria, datetime.now().isoformat(timespec="seconds")),
+                )
+            else:
+                conn.execute("DELETE FROM pncp_temas WHERE numero_controle_pncp = ?", (ctrl,))
+            return self._select_pncp_single_row(conn, ctrl)
+
     def restaurar_pncp_ignorado(self, numero_controle_pncp: str) -> Optional[Dict[str, Any]]:
         """Remove a marcação de ignorado/duplicado devolvendo o contrato aos totais."""
         ctrl = (numero_controle_pncp or "").strip()
@@ -1639,6 +1660,7 @@ class RadarDatabase:
                            r.valor_original_pncp,
                            COALESCE(r.justificativa, '') AS justificativa_retificacao,
                            CASE WHEN ig.numero_controle_pncp IS NOT NULL THEN 1 ELSE 0 END AS ignorado_flag,
+                       (SELECT t.categoria FROM pncp_temas t WHERE t.numero_controle_pncp = c.numero_controle_pncp) AS tema_manual,
                            COALESCE(ig.motivo, '') AS motivo_ignorado
                     FROM pncp_contratos c
                     LEFT JOIN pncp_retificacoes r ON c.numero_controle_pncp = r.numero_controle_pncp
@@ -1667,6 +1689,7 @@ class RadarDatabase:
                            r.valor_original_pncp,
                            COALESCE(r.justificativa, '') AS justificativa_retificacao,
                            CASE WHEN ig.numero_controle_pncp IS NOT NULL THEN 1 ELSE 0 END AS ignorado_flag,
+                       (SELECT t.categoria FROM pncp_temas t WHERE t.numero_controle_pncp = c.numero_controle_pncp) AS tema_manual,
                            COALESCE(ig.motivo, '') AS motivo_ignorado
                     FROM pncp_contratos c
                     LEFT JOIN pncp_retificacoes r ON c.numero_controle_pncp = r.numero_controle_pncp
@@ -1704,6 +1727,7 @@ class RadarDatabase:
                        r.valor_original_pncp,
                        COALESCE(r.justificativa, '') AS justificativa_retificacao,
                        0 AS ignorado_flag,
+                       (SELECT t.categoria FROM pncp_temas t WHERE t.numero_controle_pncp = c.numero_controle_pncp) AS tema_manual,
                        '' AS motivo_ignorado
                 FROM pncp_contratos c
                 LEFT JOIN pncp_retificacoes r ON c.numero_controle_pncp = r.numero_controle_pncp
@@ -1826,6 +1850,7 @@ class RadarDatabase:
                        r.valor_original_pncp,
                        COALESCE(r.justificativa, '') AS justificativa_retificacao,
                        0 AS ignorado_flag,
+                       (SELECT t.categoria FROM pncp_temas t WHERE t.numero_controle_pncp = c.numero_controle_pncp) AS tema_manual,
                        '' AS motivo_ignorado
                 FROM pncp_contratos c
                 LEFT JOIN pncp_retificacoes r ON c.numero_controle_pncp = r.numero_controle_pncp
@@ -1886,6 +1911,7 @@ class RadarDatabase:
                        r.valor_original_pncp,
                        COALESCE(r.justificativa, '') AS justificativa_retificacao,
                        0 AS ignorado_flag,
+                       (SELECT t.categoria FROM pncp_temas t WHERE t.numero_controle_pncp = c.numero_controle_pncp) AS tema_manual,
                        '' AS motivo_ignorado
                 FROM pncp_contratos c
                 LEFT JOIN pncp_retificacoes r ON c.numero_controle_pncp = r.numero_controle_pncp
