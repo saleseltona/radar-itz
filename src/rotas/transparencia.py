@@ -9,6 +9,7 @@ import io
 import math
 from typing import Any, Dict, List, Optional
 
+from src.transparencia_fases import montar_fases, utc_iso
 from src.transparencia_cross import (
     build_auditoria_dispensas,
     build_cruzamento_fornecedores,
@@ -251,4 +252,11 @@ class RotasTransparencia:
             meta=dados.meta(),
             pncp_cobertura=dados.cobertura(),
         )
+        resumo["fases"] = montar_fases(resumo)
+        # Datas gravadas sem fuso (hora do servidor, UTC no Render) saem com "Z" para o navegador
+        # mostrar no horário local; antes o painel mostrava 19:06 para uma coleta das 16:06.
+        for chave in ("meta", "pncp_meta"):
+            bloco = resumo.get(chave)
+            if isinstance(bloco, dict) and bloco.get("ultima_atualizacao"):
+                resumo[chave] = dict(bloco, ultima_atualizacao=utc_iso(bloco["ultima_atualizacao"]))
         return resumo
