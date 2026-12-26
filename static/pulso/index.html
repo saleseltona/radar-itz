@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#126b62">
+  <meta name="robots" content="noindex">
+  <title>Pulso · Radar de Imperatriz</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/static/pulso/pulso.css?v=1">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-hoje" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="9.5"/></symbol>
+    <symbol id="i-materias" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 12.5h8M8 16h5"/></symbol>
+    <symbol id="i-contratos" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+    <symbol id="i-mais" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></symbol>
+    <symbol id="i-sino" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></symbol>
+    <symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-tema" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 7h6.6M12 12h8.4M12 17h6.6"/></symbol>
+  </svg>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#hoje" aria-label="Pulso, início">
+        <span class="brand-mark" aria-hidden="true"><i></i><b></b></span>
+        <span><strong>Pulso</strong><small>Radar de Imperatriz</small></span>
+      </a>
+      <nav class="side-nav" aria-label="Navegação principal">
+        <a class="nav-item" href="#hoje" data-nav="hoje"><svg class="icon"><use href="#i-hoje"/></svg>Hoje</a>
+        <a class="nav-item" href="#materias" data-nav="materias"><svg class="icon"><use href="#i-materias"/></svg>Matérias</a>
+        <a class="nav-item" href="#contratos" data-nav="contratos"><svg class="icon"><use href="#i-contratos"/></svg>Contratos</a>
+        <a class="nav-item" href="#mais" data-nav="mais"><svg class="icon"><use href="#i-mais"/></svg>Mais</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sync-note"><span class="status-dot" id="status-dot"></span><span id="sync-status">Conferindo atualização…</span></div>
+        <button class="theme-toggle" type="button" data-acao="tema"><svg class="icon"><use href="#i-tema"/></svg><span>Trocar tema</span></button>
+        <small class="sidebar-foot">Dados sempre com fonte e horário.</small>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark small" aria-hidden="true"><i></i><b></b></span><strong>Pulso</strong></div>
+        <label class="searchbox"><svg class="icon" aria-hidden="true"><use href="#i-busca"/></svg><input id="global-search" type="search" aria-label="Buscar em todas as pautas" placeholder="Buscar em todas as pautas" autocomplete="off"><kbd>Ctrl K</kbd></label>
+        <a class="icon-button alerts-button" href="#alertas" aria-label="Alertas"><svg class="icon"><use href="#i-sino"/></svg><span class="notify-dot" id="notify-dot" hidden></span></a>
+      </header>
+      <div id="view" class="view-container" tabindex="-1" style="outline:0"></div>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="Navegação">
+    <a href="#hoje" data-nav="hoje"><svg class="icon"><use href="#i-hoje"/></svg><small>Hoje</small></a>
+    <a href="#materias" data-nav="materias"><svg class="icon"><use href="#i-materias"/></svg><small>Matérias</small></a>
+    <a href="#contratos" data-nav="contratos"><svg class="icon"><use href="#i-contratos"/></svg><small>Contratos</small></a>
+    <a href="#mais" data-nav="mais"><svg class="icon"><use href="#i-mais"/></svg><small>Mais</small></a>
+  </nav>
+
+  <dialog id="filter-dialog" class="detail-dialog filter-dialog" aria-labelledby="sheet-title">
+    <form method="dialog" id="filter-form" class="detail-content">
+      <div class="sheet-heading"><h2 id="sheet-title">Filtrar matérias</h2><button class="icon-button" value="fechar" aria-label="Fechar"><svg class="icon"><use href="#i-fechar"/></svg></button></div>
+      <label class="field-label" for="f-periodo">Período</label>
+      <select id="f-periodo" name="periodo"><option value="2">Últimas 48 horas</option><option value="7">7 dias</option><option value="30">30 dias</option><option value="0">Todo o período</option></select>
+      <label class="field-label" for="f-lugar">Lugar</label>
+      <select id="f-lugar" name="lugar"><option value="">Todos os lugares</option><option value="N1">Imperatriz</option><option value="N2">Região Tocantina</option><option value="N3">Maranhão</option><option value="N4">Nacional</option><option value="A_CONFIRMAR">Lugar a confirmar</option></select>
+      <label class="field-label" for="f-categoria">Categoria</label>
+      <select id="f-categoria" name="categoria"><option value="">Todas as categorias</option><option value="urgente">Críticas ou para hoje</option><option value="denuncia">Denúncias</option><option value="servico">Serviço público</option><option value="cidade">Cultura, economia e cidade</option></select>
+      <label class="field-label" for="f-ordem">Ordem</label>
+      <select id="f-ordem" name="ordem"><option value="recentes">Mais recentes</option><option value="relevancia">Mais relevantes</option></select>
+      <div class="sheet-actions"><button value="limpar" class="button secondary">Limpar</button><button value="aplicar" class="button primary">Aplicar filtros</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="detail-dialog" class="detail-dialog" aria-label="Detalhes">
+    <div class="dialog-head"><button class="back-button" type="button" data-acao="fechar-detalhe">← Voltar</button></div>
+    <div id="detail-content" class="detail-content"></div>
+  </dialog>
+  <noscript><p style="padding:2rem">O Pulso precisa de JavaScript. O Radar atual está em <a href="/">/</a>.</p></noscript>
+  <script src="/static/pulso/pulso.js?v=1" defer></script>
+</body>
+</html>
