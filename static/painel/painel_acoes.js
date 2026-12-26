@@ -802,43 +802,7 @@ async function submitNovaFonte(event) {
   }
 }
 
-// ---------------------------
-// Dossiês Investigativos / Pendências
-// ---------------------------
-async function loadPendencias() {
-  try {
-    const res = await fetch('/api/pendencias');
-    pendenciasData = await res.json();
-  } catch (err) {
-    console.error('Erro ao carregar pendências:', err);
-  }
-}
-
-function openPendenciasModal() {
-  const container = document.getElementById('pendencias-modal-list');
-  if (container) {
-    if (!pendenciasData.length) {
-      container.innerHTML = '<div class="p-6 text-center text-sm text-on-surface-variant">Nenhuma pendência de apuração registrada.</div>';
-    } else {
-      container.innerHTML = pendenciasData.map(item => `
-        <div class="p-4 rounded-xl bg-surface-container-low border border-surface-container flex flex-col gap-2">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-[10px] font-bold uppercase">${escapeHtml(item.status_apuracao || 'Pendente')}</span>
-              <h4 class="font-headline-sm text-headline-sm text-on-surface mt-1">${escapeHtml(item.titulo_jornalistico || item.id_pauta)}</h4>
-            </div>
-            <button onclick="closeModal('pendencias-modal'); openModal(${jsArg(item.id_pauta)})" class="px-3 py-1 rounded-full bg-primary text-on-primary text-xs font-bold shrink-0" type="button">Abrir Dossiê</button>
-          </div>
-          <p class="text-xs text-on-surface"><strong>Questão pendente:</strong> ${escapeHtml(item.questao_pendente)}</p>
-          <p class="text-xs text-on-surface-variant"><strong>Documento / Órgão:</strong> ${escapeHtml(item.documento_necessario)} • ${escapeHtml(item.instituicao_ou_pessoa_a_consultar)}</p>
-          <p class="text-xs text-primary font-medium"><strong>Próxima ação:</strong> ${escapeHtml(item.proxima_acao)}</p>
-        </div>
-      `).join('');
-    }
-  }
-  document.getElementById('pendencias-modal').classList.remove('hidden');
-  document.body.style.overflow = 'hidden';
-}
+// Dossiês / fila de apuração: static/painel/painel_fila.js
 
 // ---------------------------
 // Telemetria Honesta ANA (Estação 23800000)
@@ -883,6 +847,7 @@ function openModal(id) {
   const p = [...pautasData, ...archivedPautasData].find(item => String(item.id_pauta || item.id) === String(id));
   if (!p) return;
   currentOpenPautaId = String(p.id_pauta || p.id || '');
+  if (typeof atualizarBotaoFilaDoModal === 'function') atualizarBotaoFilaDoModal(currentOpenPautaId);
   const btnModalArq = document.getElementById('btn-modal-arquivar-pauta');
   if (btnModalArq) {
     if (p.arquivada) {
