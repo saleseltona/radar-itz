@@ -311,8 +311,8 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
             self.send_json_response(token_instagram.MONITOR.situacao())
             return
         db = self.get_db()
-        # 1. Página principal / Dashboard HTML
-        if path in ("/", "/index.html", "/dashboard"):
+        # 1. Painel antigo, guardado em /dashboard
+        if path == "/dashboard":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Security-Policy", PAINEL_CSP)
@@ -322,11 +322,11 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
             self.wfile.write(html_bytes)
             return
 
-        # 1.0 Prévia do visual novo (Pulso): página à parte, só de leitura; o painel em "/" não muda.
-        if path in ("/pulso", "/pulso/"):
+        # 1.0 Página principal: Pulso (/pulso continua valendo)
+        if path in ("/", "/index.html", "/pulso", "/pulso/"):
             pagina = resolve_static_file("pulso/index.html")
             if pagina is None:
-                self.send_error(404, "Prévia não encontrada")
+                self.send_error(404, "Página não encontrada")
                 return
             html_bytes = pagina.read_bytes()
             self.send_response(200)

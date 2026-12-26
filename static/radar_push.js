@@ -72,7 +72,10 @@
     el.title = titulo || '';
   }
 
+  var textoAtual = '';
   function desenhar(icone, texto, titulo) {
+    textoAtual = TEXTO_SINO[texto] || texto;
+    document.dispatchEvent(new CustomEvent('radar-push-estado'));
     var el = botao();
     if (el) { preencher(el, icone, texto, titulo); }
     var linha = linhaSino();
@@ -245,6 +248,9 @@
       return atualizarEstado();
     }).catch(function () { /* sem service worker: o painel segue normal */ });
   }
+
+  // Para o Pulso, que tem o próprio botão.
+  window.radarPush = { abrir: aoClicar, estado: function () { return textoAtual; } };
 
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', iniciar); }
   else { iniciar(); }
