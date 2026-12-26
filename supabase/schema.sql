@@ -173,6 +173,13 @@ CREATE TABLE IF NOT EXISTS public.pncp_ignorados (
     atualizado_em TEXT NOT NULL
 );
 
+-- 6c. Tema do contrato corrigido pela redação
+CREATE TABLE IF NOT EXISTS public.pncp_temas (
+    numero_controle_pncp TEXT PRIMARY KEY,
+    categoria TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+
 -- 7. Evidências documentais vinculadas às pautas
 CREATE TABLE IF NOT EXISTS public.evidencias (
     id BIGSERIAL PRIMARY KEY,
@@ -337,6 +344,7 @@ ALTER TABLE public.pautas_arquivadas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pncp_contratos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pncp_retificacoes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pncp_ignorados ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pncp_temas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.evidencias ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.historico_atualizacoes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pendencias_apuracao ENABLE ROW LEVEL SECURITY;

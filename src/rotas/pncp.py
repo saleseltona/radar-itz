@@ -8,6 +8,7 @@ import csv
 import io
 from typing import Any, Dict, List
 
+from src.pncp_analytics import PNCP_CATEGORIAS_ORDEM
 from src.rotas.comum import (
     parse_brl_number,
 )
@@ -24,6 +25,7 @@ ROTAS_GET = {
 ROTAS_POST = {
     "/api/pncp/retificar": "_post_pncp_retificar",
     "/api/pncp/ignorar": "_post_pncp_ignorar",
+    "/api/pncp/tema": "_post_pncp_tema",
 }
 
 
@@ -194,6 +196,22 @@ class RotasPncp:
             )
             return
         self.send_json_response({"ok": True, "contrato": updated})
+
+    def _post_pncp_tema(self, db: Any, body: Dict[str, Any], path: str) -> None:
+        """Corrigir o tema de um contrato; categoria vazia volta ao tema automático"""
+        ctrl = str(body.get("numero_controle_pncp") or "").strip()
+        categoria = str(body.get("categoria") or "").strip()
+        if not ctrl:
+            self.send_json_response({"erro": "Informe numero_controle_pncp do contrato."}, status=400)
+            return
+        if categoria and categoria not in PNCP_CATEGORIAS_ORDEM:
+            self.send_json_response({"erro": "Tema inválido.", "validos": PNCP_CATEGORIAS_ORDEM}, status=400)
+            return
+        contrato = db.definir_tema_pncp(ctrl, categoria)
+        if not contrato:
+            self.send_json_response({"erro": "Contrato PNCP não encontrado no banco."}, status=404)
+            return
+        self.send_json_response({"ok": True, "contrato": contrato})
 
     def _post_pncp_ignorar(self, db: Any, body: Dict[str, Any], path: str) -> None:
         """Ignorar ou restaurar contrato duplicado do PNCP"""

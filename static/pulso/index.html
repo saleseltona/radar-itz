@@ -6,8 +6,14 @@
   <meta name="theme-color" content="#126b62">
   <meta name="robots" content="noindex">
   <title>Pulso · Radar de Imperatriz</title>
-  <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/static/pulso/pulso.css?v=1">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pulso">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="/static/pulso/pulso.css?v=2">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -33,7 +39,7 @@
         <a class="nav-item" href="#mais" data-nav="mais"><svg class="icon"><use href="#i-mais"/></svg>Mais</a>
       </nav>
       <div class="sidebar-bottom">
-        <div class="sync-note"><span class="status-dot" id="status-dot"></span><span id="sync-status">Conferindo atualização…</span></div>
+        <div class="sync-note"><span class="status-dot"></span><span id="radar-auto-chip" role="status">Conferindo atualização…</span></div>
         <button class="theme-toggle" type="button" data-acao="tema"><svg class="icon"><use href="#i-tema"/></svg><span>Trocar tema</span></button>
         <small class="sidebar-foot">Dados sempre com fonte e horário.</small>
       </div>
@@ -75,7 +81,10 @@
     <div class="dialog-head"><button class="back-button" type="button" data-acao="fechar-detalhe">← Voltar</button></div>
     <div id="detail-content" class="detail-content"></div>
   </dialog>
-  <noscript><p style="padding:2rem">O Pulso precisa de JavaScript. O Radar atual está em <a href="/">/</a>.</p></noscript>
-  <script src="/static/pulso/pulso.js?v=1" defer></script>
+  <noscript><p style="padding:2rem">O Pulso precisa de JavaScript. O painel antigo está em <a href="/dashboard">/dashboard</a>.</p></noscript>
+  <script src="/static/radar_auth.js?v=3" defer></script>
+  <script src="/static/pulso/pulso.js?v=2" defer></script>
+  <script src="/static/radar_push.js?v=3" defer></script>
+  <script src="/static/radar_auto.js?v=2" defer></script>
 </body>
 </html>

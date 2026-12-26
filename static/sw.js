@@ -2,7 +2,7 @@
  * Service worker do Radar de Pautas (app instalado na Tela de Início).
  *
  * Notificações push e um cache básico para abrir sem internet:
- * - páginas (/ e /dashboard) e arquivos de /static/ (inclui o Tailwind compilado): rede primeiro; o cache só
+ * - páginas (/, /pulso e /dashboard) e arquivos de /static/ (inclui o Tailwind compilado): rede primeiro; o cache só
  *   entra quando não há conexão, então com internet o painel mostra sempre o servidor;
  * - fontes do Google (CDN): usa o que já foi baixado e renova em segundo plano.
  * - quando chega a notificação de pautas novas, baixa o feed e guarda (radar-feed-v1), para o
@@ -11,7 +11,7 @@
  * As demais respostas da API não passam por aqui: o último carregamento da aba
  * Transparência fica no próprio aparelho (radar_transp_mobile.js), com "dados de [data/hora]".
  */
-var CACHE = 'radar-shell-v16';
+var CACHE = 'radar-shell-v18';
 // Feed guardado (mesmo formato de static/painel/painel_guardado.js).
 var FEED_CACHE = 'radar-feed-v1';
 var FEED_CHAVE = '/__radar/feed-guardado';
@@ -47,7 +47,7 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(req.url);
   if (url.origin === self.location.origin) {
     if (url.pathname.indexOf('/api/') === 0) { return; }
-    if (req.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/dashboard')) {
+    if (req.mode === 'navigate' && ['/', '/pulso', '/dashboard'].indexOf(url.pathname) >= 0) {
       // Uma cópia só da página, qualquer que seja a query (?aba=transparencia).
       event.respondWith(redePrimeiro(req, new Request(url.origin + url.pathname)));
       return;

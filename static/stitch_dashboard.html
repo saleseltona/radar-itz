@@ -189,7 +189,7 @@
         <button onclick="navigateModal('pendencias', this)" class="nav-item flex items-center justify-between px-3 py-2.5 rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left" type="button">
           <span class="flex items-center gap-3">
             <span class="material-symbols-outlined text-[20px]">folder_special</span>
-            <span class="font-body-md text-body-md">Dossiês Investigativos</span>
+            <span class="font-body-md text-body-md">Fila de apuração</span>
           </span>
           <span id="nav-badge-pendencias" class="bg-primary-fixed text-on-primary-fixed font-label-sm text-label-sm px-2 py-0.5 rounded-full">0</span>
         </button>
@@ -347,12 +347,12 @@
 
             <div onclick="openPendenciasModal()" class="cursor-pointer bg-white/10 hover:bg-white/15 backdrop-blur-md rounded-xl p-3 flex flex-col justify-between transition-all">
               <div class="flex items-center justify-between text-white/85">
-                <span class="font-label-sm text-label-sm uppercase tracking-wider">Fontes &amp; Dossiês</span>
+                <span class="font-label-sm text-label-sm uppercase tracking-wider">Fontes &amp; Apuração</span>
                 <span class="material-symbols-outlined text-[18px]">folder_special</span>
               </div>
               <div class="mt-1">
                 <span id="kpi-total-fontes" class="font-headline-md text-headline-md text-white font-extrabold">22 Fontes</span>
-                <p id="kpi-pendencias-sub" class="text-[11px] text-emerald-200 mt-0.5">0 dossiês em apuração</p>
+                <p id="kpi-pendencias-sub" class="text-[11px] text-emerald-200 mt-0.5">0 pautas em apuração</p>
               </div>
             </div>
           </div>
@@ -1164,7 +1164,15 @@
             <span>Acessar Documento / Matéria Original</span>
             <span class="material-symbols-outlined text-[16px]">open_in_new</span>
           </a>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="btn-modal-fila-pauta" onclick="filaBotaoDoModal()" class="px-4 py-2 rounded-full bg-primary text-on-primary font-label-md text-label-md font-semibold transition-colors inline-flex items-center gap-1" type="button">
+              <span class="material-symbols-outlined text-[16px]">playlist_add</span>
+              <span>Pôr na fila de apuração</span>
+            </button>
+            <button id="btn-modal-rascunho-pauta" onclick="rascunhoDoModal()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold transition-colors inline-flex items-center gap-1" type="button">
+              <span class="material-symbols-outlined text-[16px]">edit_note</span>
+              <span>Rascunho de matéria</span>
+            </button>
             <button id="btn-modal-arquivar-pauta" onclick="toggleArquivarPautaDoModal()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-amber-100 text-on-surface-variant hover:text-amber-950 font-label-md text-label-md font-semibold transition-colors inline-flex items-center gap-1" type="button">
               <span class="material-symbols-outlined text-[16px]">archive</span>
               <span>Arquivar pauta</span>
@@ -1343,14 +1351,34 @@
     <div class="bg-surface-container-lowest text-on-surface rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-outline-variant/30 overflow-hidden">
       <div class="p-5 border-b border-surface-container flex items-center justify-between bg-surface-container-low/60">
         <div>
-          <h3 class="font-headline-md text-headline-md text-on-surface">Dossiês Investigativos &amp; Pendências de Apuração</h3>
-          <p class="text-xs text-on-surface-variant">Pautas que exigem resposta oficial, contraditório ou checagem documental complementar.</p>
+          <h3 class="font-headline-md text-headline-md text-on-surface">Fila de apuração</h3>
+          <p class="text-xs text-on-surface-variant">Pautas que a redação escolheu apurar: próximo passo, quem procurar, documento a pedir e rascunho da matéria.</p>
         </div>
         <button onclick="closeModal('pendencias-modal')" class="p-1 rounded-full hover:bg-surface-container text-on-surface-variant" type="button">
           <span class="material-symbols-outlined text-[24px]">close</span>
         </button>
       </div>
       <div id="pendencias-modal-list" class="flex-1 overflow-y-auto p-4 flex flex-col gap-3"></div>
+    </div>
+  </div>
+
+  <!-- RASCUNHO DE MATÉRIA (sem IA, montado com o que o Radar sabe da pauta) -->
+  <div id="rascunho-modal" style="z-index:130" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-surface-container-lowest text-on-surface rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-outline-variant/30 overflow-hidden">
+      <div class="p-5 border-b border-surface-container flex items-center justify-between bg-surface-container-low/60">
+        <div>
+          <h3 class="font-headline-md text-headline-md text-on-surface">Rascunho de matéria</h3>
+          <p class="text-xs text-on-surface-variant">Montado só com os dados da pauta. Edite aqui, copie para o editor e confirme tudo antes de publicar.</p>
+        </div>
+        <button onclick="fecharRascunho()" class="p-1 rounded-full hover:bg-surface-container text-on-surface-variant" type="button">
+          <span class="material-symbols-outlined text-[24px]">close</span>
+        </button>
+      </div>
+      <textarea id="rascunho-texto" style="min-height:50vh;resize:none" class="flex-1 p-4 text-sm font-mono bg-surface-container-lowest text-on-surface border-0" spellcheck="true"></textarea>
+      <div class="p-4 border-t border-surface-container flex items-center justify-end gap-2 flex-wrap">
+        <button onclick="baixarRascunho()" class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high font-label-md text-label-md font-semibold" type="button">Baixar .md</button>
+        <button onclick="copiarRascunho()" class="px-5 py-2 rounded-full bg-primary text-on-primary font-label-md text-label-md font-semibold" type="button">Copiar texto</button>
+      </div>
     </div>
   </div>
 
@@ -1435,16 +1463,17 @@
   <!-- ========================================== -->
   <!-- SCRIPTS DE INTEGRAÇÃO COMPLETA COM APIs     -->
   <!-- ========================================== -->
-  <script src="/static/radar_auth.js?v=2"></script>
+  <script src="/static/radar_auth.js?v=3"></script>
   <script src="/static/radar_auto.js?v=2" defer></script>
-  <script src="/static/radar_push.js?v=2" defer></script>
+  <script src="/static/radar_push.js?v=3" defer></script>
   <script src="/static/painel/painel_guardado.js?v=1"></script>
-  <script src="/static/painel/painel_nucleo.js?v=9"></script>
+  <script src="/static/painel/painel_nucleo.js?v=10"></script>
   <script src="/static/painel/painel_cascata.js?v=2"></script>
   <script src="/static/painel/painel_pncp.js?v=1"></script>
-  <script src="/static/painel/painel_acoes.js?v=8"></script>
+  <script src="/static/painel/painel_acoes.js?v=9"></script>
   <script src="/static/painel/painel_grupos.js?v=1"></script>
   <script src="/static/painel/painel_busca.js?v=1"></script>
+  <script src="/static/painel/painel_fila.js?v=1"></script>
   <script src="/static/painel/painel_estatisticas.js?v=1"></script>
   <script src="/static/radar_transp_mobile.js?v=5" defer></script>
   <script src="/static/radar_feed.js?v=4" defer></script>

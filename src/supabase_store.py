@@ -27,6 +27,7 @@ from src.database import (
 )
 from src.pncp_analytics import (
     build_pncp_estatisticas,
+    aplicar_tema_manual,
     classify_pncp_contrato,
     is_fornecedor_cpf,
 )
@@ -45,6 +46,7 @@ TABELAS_COM_CACHE = frozenset({
     "pncp_contratos",
     "pncp_retificacoes",
     "pncp_ignorados",
+    "pncp_temas",
     "pautas",
     "pautas_arquivadas",
     "fontes",
@@ -1007,6 +1009,47 @@ class SupabaseDatabase:
         rows.sort(key=lambda r: str(r.get("id_pauta") or ""))
         return rows
 
+    def get_pendencia(self, id_pauta: str) -> Optional[Dict[str, Any]]:
+        rows = self.client.select(
+            "pendencias_apuracao", params={"id_pauta": f"eq.{id_pauta}", "limit": "1"}, fetch_all=False
+        )
+        return rows[0] if rows else None
+
+    def listar_fila_apuracao(self, status: Sequence[str]) -> List[Dict[str, Any]]:
+        """Só as pendências da fila (filtro no banco) + as pautas delas por id."""
+        if not status:
+            return []
+        lista = ",".join('"' + s.replace('"', "") + '"' for s in status)
+        pend = self.client.select(
+            "pendencias_apuracao",
+            params={"status_apuracao": f"in.({lista})", "order": "data_atualizacao.desc"},
+        )
+        pautas = {str(p.get("id_pauta") or ""): p for p in self.get_pautas_por_ids([r.get("id_pauta") for r in pend])}
+        saida: List[Dict[str, Any]] = []
+        for r in pend:
+            p = pautas.get(str(r.get("id_pauta") or ""))
+            if p is None:
+                continue
+            item = dict(r)
+            for k in ("titulo_jornalistico", "prioridade", "pontuacao_editorial", "fonte_principal",
+                      "url_original", "data_publicacao", "nivel_verificacao"):
+                item[k] = p.get(k)
+            saida.append(item)
+        return saida
+
+    def definir_status_apuracao(
+        self, id_pauta: str, status: str, campos: Dict[str, str], padrao: Dict[str, str]
+    ) -> None:
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        dados = {"status_apuracao": status, "data_atualizacao": now_iso, **campos}
+        if self.get_pendencia(id_pauta) is None:
+            linha = {"id_pauta": id_pauta, **{k: padrao.get(k, "") for k in (
+                "questao_pendente", "documento_necessario", "instituicao_ou_pessoa_a_consultar",
+                "evidencia_ja_disponivel", "proxima_acao")}, **dados}
+            self.client.upsert("pendencias_apuracao", [linha], on_conflict="id_pauta")
+            return
+        self.client.patch("pendencias_apuracao", {"id_pauta": f"eq.{id_pauta}"}, dados)
+
     def contar_pendencias(self) -> int:
         return self.client.count("pendencias_apuracao")
 
@@ -1352,6 +1395,7 @@ class SupabaseDatabase:
         row: Dict[str, Any],
         ret_row: Optional[Dict[str, Any]] = None,
         ign_row: Optional[Dict[str, Any]] = None,
+        tema: Optional[str] = None,
     ) -> Dict[str, Any]:
         d = dict(row)
         d["retificado"] = ret_row is not None and ret_row.get("valor_corrigido") is not None
@@ -1365,8 +1409,35 @@ class SupabaseDatabase:
         d["ignorado"] = ign_row is not None
         d["motivo_ignorado"] = str((ign_row or {}).get("motivo") or "")
         d["is_cpf"] = is_fornecedor_cpf(str(d.get("fornecedor_cnpj") or ""))
-        d["categoria_tematica"] = classify_pncp_contrato(d)
-        return d
+        return aplicar_tema_manual(d, tema)
+
+    def _get_pncp_temas(self) -> Dict[str, str]:
+        """Temas corrigidos pela redação. Sem a tabela (migração não aplicada), vale o tema automático."""
+        try:
+            rows = self.client.select("pncp_temas")
+        except SupabaseError as exc:
+            if exc.status != 404:
+                raise
+            return {}
+        return {str(r.get("numero_controle_pncp") or ""): str(r.get("categoria") or "") for r in rows}
+
+    def definir_tema_pncp(self, numero_controle_pncp: str, categoria: str) -> Optional[Dict[str, Any]]:
+        """Corrige o tema de um contrato (vazio volta ao automático)."""
+        ctrl = (numero_controle_pncp or "").strip()
+        rows = self.client.select(
+            "pncp_contratos", params={"numero_controle_pncp": f"eq.{ctrl}", "limit": "1"}, fetch_all=False
+        ) if ctrl else []
+        if not rows:
+            return None
+        if categoria:
+            linha = {"numero_controle_pncp": ctrl, "categoria": categoria,
+                     "atualizado_em": datetime.now().isoformat(timespec="seconds")}
+            self.client.upsert("pncp_temas", [linha], on_conflict="numero_controle_pncp")
+        else:
+            self.client.delete("pncp_temas", {"numero_controle_pncp": f"eq.{ctrl}"})
+        return self._format_pncp_row(
+            rows[0], self._get_pncp_retificacao_single(ctrl), self._get_pncp_ignorado_single(ctrl), categoria or None
+        )
 
     def _get_pncp_ignorado_single(self, ctrl: str) -> Optional[Dict[str, Any]]:
         rows = self.client.select(
@@ -1442,7 +1513,7 @@ class SupabaseDatabase:
                 "atualizado_em": now_iso,
             }
         )
-        return self._format_pncp_row(cur_row, ret_payload, self._get_pncp_ignorado_single(ctrl))
+        return self._format_pncp_row(cur_row, ret_payload, self._get_pncp_ignorado_single(ctrl), self._get_pncp_temas().get(ctrl))
 
     def restaurar_pncp_contrato(self, numero_controle_pncp: str) -> Optional[Dict[str, Any]]:
         ctrl = (numero_controle_pncp or "").strip()
@@ -1474,7 +1545,7 @@ class SupabaseDatabase:
             params={"numero_controle_pncp": f"eq.{ctrl}", "limit": "1"},
             fetch_all=False,
         )
-        return self._format_pncp_row(rows[0], None, self._get_pncp_ignorado_single(ctrl)) if rows else None
+        return self._format_pncp_row(rows[0], None, self._get_pncp_ignorado_single(ctrl), self._get_pncp_temas().get(ctrl)) if rows else None
 
     def get_all_pncp_retificacoes(self) -> List[Dict[str, Any]]:
         rows = self.client.select(
@@ -1527,7 +1598,7 @@ class SupabaseDatabase:
             [ign_payload],
             on_conflict="numero_controle_pncp",
         )
-        return self._format_pncp_row(rows[0], self._get_pncp_retificacao_single(ctrl), ign_payload)
+        return self._format_pncp_row(rows[0], self._get_pncp_retificacao_single(ctrl), ign_payload, self._get_pncp_temas().get(ctrl))
 
     def restaurar_pncp_ignorado(self, numero_controle_pncp: str) -> Optional[Dict[str, Any]]:
         ctrl = (numero_controle_pncp or "").strip()
@@ -1544,7 +1615,7 @@ class SupabaseDatabase:
             "pncp_ignorados",
             {"numero_controle_pncp": f"eq.{ctrl}"},
         )
-        return self._format_pncp_row(rows[0], self._get_pncp_retificacao_single(ctrl), None)
+        return self._format_pncp_row(rows[0], self._get_pncp_retificacao_single(ctrl), None, self._get_pncp_temas().get(ctrl))
 
     def get_all_pncp_ignorados(self) -> List[Dict[str, Any]]:
         rows = self.client.select(
@@ -1572,6 +1643,7 @@ class SupabaseDatabase:
             for r in ret_rows
             if r.get("numero_controle_pncp")
         }
+        temas = self._get_pncp_temas()
         ign_rows = self.client.select("pncp_ignorados")
         ign_map = {
             str(r["numero_controle_pncp"]): r
@@ -1606,7 +1678,7 @@ class SupabaseDatabase:
                 cnpj = str(raw.get("orgao_cnpj") or "")
                 if sigla.upper() != org_clean.upper() and cnpj != org_clean:
                     continue
-            org_formatted.append(self._format_pncp_row(raw, ret_map.get(ctrl), ign_row))
+            org_formatted.append(self._format_pncp_row(raw, ret_map.get(ctrl), ign_row, temas.get(ctrl)))
 
         forn_clean = (fornecedor or "").strip()
         uni_clean = (unidade or "").strip()

@@ -1,17 +1,17 @@
 /*
- * Pulso: visual novo do Radar, em prévia no endereço /pulso.
+ * Pulso: painel principal do Radar (endereço /). O painel antigo continua em /dashboard.
  *
- * Só leitura: usa as rotas GET que o painel atual já usa e não grava nada. Arquivar, retificar,
- * ignorar e sincronizar continuam no Radar atual (/), que pede a senha.
+ * Gravações (lida, descartar, em apuração, editar contrato, fontes, atualizar) usam as rotas POST do
+ * servidor; radar_auth.js põe a senha salva e abre a janela "Entrar no Radar" quando falta.
  *
  * Tráfego: a lista de pautas é baixada de uma vez (campos=painel), guardada por 5 min e filtrada aqui; os
- * contratos e o cruzamento vêm por página, com a busca feita no servidor. /api/pendencias (tabela
- * inteira) não é usada: as pendências saem das pautas já carregadas.
+ * contratos, o cruzamento e as arquivadas vêm por página. /api/pendencias (tabela inteira) não é usada:
+ * as pendências saem das pautas já carregadas.
  */
 (function () {
   'use strict';
 
-  var RADAR_ATUAL = '/?aba=feed';
+  var PAINEL_ANTIGO = '/dashboard?aba=painel';
   var POR_VEZ = 20;
   var VISTO_KEY = 'pulso_visto_em';
   var TEMA_KEY = 'pulso_tema';
@@ -26,6 +26,9 @@
     limite: POR_VEZ,
     conhecidas: {},  // pautas já recebidas, por id (abre o dossiê sem outra chamada)
     contratos: {},
+    fila: {},        // pautas em apuração, por id
+    saiu: {},        // marcadas agora como lidas ou descartadas: somem sem baixar a lista de novo
+    novas: [],       // ids do link da notificação: vão para o topo de Matérias
     ano: '2026',
     tela: 0          // sobe a cada troca de tela; resposta atrasada de outra tela é descartada
   };
@@ -109,8 +112,143 @@
     return p;
   }
   function lembrar(lista) { lista.forEach(function (p) { estado.conhecidas[p.id_pauta] = p; }); return lista; }
+  function esquecer(padrao) { Object.keys(emCurso).forEach(function (u) { if (padrao.test(u)) { delete emCurso[u]; } }); }
+  function ficam(itens) { return itens.filter(function (p) { return !estado.saiu[p.id_pauta]; }); }
+  var baixada = null;
   function pautas() {
-    return buscar('/api/pautas?sort=recentes&campos=painel&limite=500').then(function (d) { return lembrar(d.items || []); });
+    return buscar('/api/pautas?sort=recentes&campos=painel&limite=500').then(function (d) {
+      if (baixada !== d) { baixada = d; guardarFeed({ pautas: ficam(d.items || []) }); }
+      return ficam(lembrar(d.items || []));
+    });
+  }
+  function cascata() { return buscar('/api/pautas/cascata').then(function (d) { guardarFeed({ cascata: d }); return d; }); }
+  function estatisticas() { return buscar('/api/stats').then(function (d) { guardarFeed({ stats: d }); return d; }); }
+  function fila() {
+    return buscar('/api/apuracao/fila').then(function (d) {
+      estado.fila = {};
+      (d.itens || []).forEach(function (i) { estado.fila[i.id_pauta] = i; });
+      return d.itens || [];
+    });
+  }
+
+  // Último feed guardado no aparelho (mesma chave e formato de sw.js e painel_guardado.js): aparece na
+  // hora ao abrir, enquanto o servidor responde, e fica na tela se não houver internet.
+  var FEED_CACHE = 'radar-feed-v1', FEED_CHAVE = '/__radar/feed-guardado', guardando = Promise.resolve();
+  function guardado() {
+    if (!window.caches) { return Promise.resolve(null); }
+    return caches.open(FEED_CACHE).then(function (c) { return c.match(FEED_CHAVE); }).then(function (r) { return r ? r.json() : null; })
+      .then(function (d) { if (!d || !Array.isArray(d.pautas)) { return null; } d.pautas = ficam(lembrar(d.pautas)); return d; }).catch(function () { return null; });
+  }
+  function guardarFeed(parte) {
+    if (!window.caches) { return; }
+    guardando = guardando.then(function () {
+      return caches.open(FEED_CACHE).then(function (c) {
+        return c.match(FEED_CHAVE).then(function (r) { return r ? r.json() : {}; }).then(function (base) {
+          var d = Object.assign({}, base, parte, { salvo_em: new Date().toISOString() });
+          return c.put(FEED_CHAVE, new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
+        });
+      });
+    }).catch(function () { /* sem espaço no aparelho: segue sem a cópia */ });
+  }
+
+  // ------------------------------------------------------------------ gravações
+  function gravar(rota, corpo) {
+    return fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.ok) { return j; }
+        var e = new Error(r.status === 401 ? 'Nada foi gravado: falta a senha do Radar.' : r.status === 429 ? 'Muitas tentativas seguidas. Espere um minuto.' : j.erro || 'O servidor não gravou (código ' + r.status + ').');
+        e.status = r.status;
+        throw e;
+      });
+    });
+  }
+  var avisoEl = null, avisoFim = null;
+  function avisar(texto, desfazer, rotulo) {
+    if (avisoEl) { avisoEl.remove(); }
+    clearTimeout(avisoFim);
+    avisoEl = document.createElement('div');
+    avisoEl.className = 'toast show';
+    avisoEl.setAttribute('role', 'status');
+    avisoEl.appendChild(document.createElement('span')).textContent = texto;
+    if (desfazer) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = rotulo || 'Desfazer';
+      b.addEventListener('click', function () { avisoEl.remove(); desfazer(); });
+      avisoEl.appendChild(b);
+    }
+    // Um diálogo aberto cobre a página inteira: o aviso precisa ficar dentro dele.
+    ((!fechando && document.querySelector('dialog[open]')) || document.body).appendChild(avisoEl);
+    avisoFim = setTimeout(function () { avisoEl.remove(); }, desfazer ? 9000 : 5000);
+  }
+  function falhou(e) { avisar(e && e.status ? e.message : 'Sem conexão: nada foi gravado.'); }
+  function ocupar(botao, promessa) {
+    if (botao) { botao.disabled = true; }
+    return promessa.catch(falhou).then(function () { if (botao) { botao.disabled = false; } });
+  }
+
+  function idsDoFato(id) {
+    var p = estado.conhecidas[id], g = p && !p.arquivada && p.grupo_fato;
+    if (!g) { return [id]; }
+    var ids = Object.keys(estado.conhecidas).filter(function (k) { var o = estado.conhecidas[k]; return o.grupo_fato === g && !o.arquivada && !estado.saiu[k]; });
+    return ids.length ? ids : [id];
+  }
+  function aposMudarPautas() {
+    esquecer(/^\/api\/(stats|clipping|pautas\/(cascata|busca)|pautas\?.*arquivadas=only)/);
+    pautas().then(function (t) { guardarFeed({ pautas: t }); marcarSino(t); }).catch(function () { /* sem rede */ });
+    var conta = document.getElementById('m-conta');
+    if (conta) { desenharMaterias(); }
+  }
+  // De 200 em 200, o máximo que o servidor aceita. Devolve os ids que mudaram.
+  function emLotes(ids, corpo) {
+    var feitos = [];
+    function proximo(i) {
+      if (i >= ids.length) { return Promise.resolve(feitos); }
+      var parte = ids.slice(i, i + 200);
+      return gravar('/api/pautas/arquivar-lote', Object.assign({ ids: parte }, corpo)).then(function () { feitos = feitos.concat(parte); return proximo(i + 200); })
+        .catch(function (e) { if (!feitos.length) { throw e; } avisar('Só ' + feitos.length + ' de ' + ids.length + ' foram gravadas. ' + e.message); return feitos; });
+    }
+    return proximo(0);
+  }
+  function tirarDaLista(ids, motivo) {
+    return emLotes(ids, { motivo: motivo }).then(function (feitos) {
+      feitos.forEach(function (id) {
+        estado.saiu[id] = true;
+        document.querySelectorAll('[data-cartao="' + CSS.escape(id) + '"]').forEach(function (c) { c.remove(); });
+      });
+      fecharDetalhe();
+      aposMudarPautas();
+      if (feitos.length < ids.length) { return; }
+      var nome = motivo === 'Lida' ? ['marcada como lida', 'marcadas como lidas'] : ['descartada', 'descartadas'];
+      avisar(plural(feitos.length, 'matéria ' + nome[0], 'matérias ' + nome[1]) + '.', function () { devolver(feitos); });
+    });
+  }
+  function devolver(ids) {
+    return emLotes(ids, { restaurar: true }).then(function (feitos) {
+      feitos.forEach(function (id) { delete estado.saiu[id]; if (estado.conhecidas[id]) { estado.conhecidas[id].arquivada = false; } });
+      esquecer(/^\/api\/pautas\?/);
+      aposMudarPautas();
+      fecharDetalhe();
+      if (!document.getElementById('m-conta')) { navegar(); }
+      avisar(plural(feitos.length, 'matéria voltou', 'matérias voltaram') + ' para a lista.');
+    }).catch(falhou);
+  }
+
+  function naFila(id) { var i = estado.fila[id]; return i && i.status_apuracao !== 'Descartada' ? i : null; }
+  function mudarFila(id, status, campos) {
+    return gravar('/api/apuracao/fila', Object.assign({ id_pauta: id, status: status }, campos || {})).then(function () {
+      esquecer(/^\/api\/apuracao/);
+      return fila().catch(function () { /* o próximo acesso à lista busca de novo */ });
+    }).then(pintarFila);
+  }
+  function pintarFila() {
+    document.querySelectorAll('[data-acao="apurar"]').forEach(function (b) {
+      var i = naFila(b.dataset.id);
+      b.textContent = !i ? 'Apurar' : '✓ ' + (/^(Na fila|Em apuração)$/.test(i.status_apuracao) ? 'Apurando' : i.status_apuracao);
+      b.classList.toggle('on', !!i);
+      b.setAttribute('aria-pressed', i ? 'true' : 'false');
+    });
+    var n = Object.keys(estado.fila).filter(function (k) { return ATIVOS.indexOf(estado.fila[k].status_apuracao) >= 0; }).length;
+    document.querySelectorAll('[data-conta-fila]').forEach(function (e) { e.textContent = n ? '\u00a0(' + n + ')' : ''; });
   }
 
   // ------------------------------------------------------------------ peças
@@ -126,12 +264,18 @@
     if (!nr || nt.indexOf(nr) === 0 || (nr.indexOf(nt) === 0 && nr.length - nt.length < 60)) { return ''; }
     return r;
   }
+  function botoesTriagem(p) {
+    var id = ' data-id="' + esc(p.id_pauta) + '"';
+    return '<div class="triage" role="group" aria-label="O que fazer com esta matéria"><button type="button" class="small-action" data-acao="apurar"' + id + '>Apurar</button>' +
+      (p.arquivada ? '<button type="button" class="small-action" data-acao="devolver"' + id + '>Voltar para a lista</button>' :
+        '<button type="button" class="small-action" data-acao="lida"' + id + '>Lida</button><button type="button" class="small-action" data-acao="descartar"' + id + '>Descartar</button>') + '</div>';
+  }
   function cartaoPauta(p, op) {
     op = op || {};
     var t = p.triagem || {}, resumo = op.trecho || resumoUtil(p), grupo = op.grupo || [];
-    return '<article class="story-card"><div class="story-main"><div class="story-meta">' +
+    return '<article class="story-card" data-cartao="' + esc(p.id_pauta) + '"><div class="story-main"><div class="story-meta">' +
       (urgente(p) ? selo(t.urgencia_rotulo, 'urgent') : t.relevancia_faixa === 'Alta' ? selo('Relevância alta', 'high') : '') +
-      seloVerificacao(p) + (p.arquivada ? selo('Arquivada') : '') +
+      seloVerificacao(p) + (p.arquivada ? selo(motivoSaida(p)) : '') +
       '<span class="section-count">' + esc(quando(p)) + '</span></div>' +
       '<h3 class="story-title"><button type="button" data-pauta="' + esc(p.id_pauta) + '">' + esc(p.titulo_jornalistico || 'Pauta sem título') + '</button></h3>' +
       (resumo ? '<p class="story-summary">' + esc(resumo) + '</p>' : '') +
@@ -140,17 +284,18 @@
       (grupo.length ? '<details class="group"><summary>Mesmo fato em mais ' + plural(grupo.length, 'matéria', 'matérias') + '</summary><ul>' +
         grupo.map(function (g) { return '<li>' + esc(g.fonte_principal) + ': ' + esc(g.titulo_jornalistico) + ' ' + linkExterno(g.url_original, 'Abrir ↗') + '</li>'; }).join('') + '</ul></details>' : '') +
       '</div><div class="story-actions"><button type="button" class="small-action primary" data-pauta="' + esc(p.id_pauta) + '">Dossiê</button>' +
-      linkExterno(p.url_original, 'Fonte ↗', 'small-action') + '</div></article>';
+      linkExterno(p.url_original, 'Fonte ↗', 'small-action') + '</div>' + botoesTriagem(p) + '</article>';
   }
+  function motivoSaida(p) { return /^(Lida|Descartada)$/.test(p.motivo_arquivamento || '') ? p.motivo_arquivamento : 'Arquivada'; }
   function cartaoContrato(c) {
     estado.contratos[c.numero_controle_pncp] = c;
-    return '<article class="story-card contract-card"><div class="story-main"><div class="story-meta">' +
-      selo(c.orgao_sigla) + selo(c.categoria_tematica) + (c.retificado ? selo('Valor corrigido', 'attention') : '') +
+    return '<article class="story-card contract-card" data-cartao-contrato="' + esc(c.numero_controle_pncp) + '"><div class="story-main"><div class="story-meta">' +
+      selo(c.orgao_sigla) + selo(c.categoria_tematica) + (c.ignorado ? selo('Fora das contas', 'attention') : '') + (c.tema_corrigido ? selo('Tema corrigido', 'attention') : '') + (c.retificado ? selo('Valor corrigido', 'attention') : '') +
       '<span class="section-count">Publicado em ' + esc(dia(c.data_publicacao || c.data_assinatura) || 'data não informada') + '</span></div>' +
       '<h3 class="story-title"><button type="button" data-contrato="' + esc(c.numero_controle_pncp) + '">' + esc(c.fornecedor_nome || 'Fornecedor não informado') + '</button></h3>' +
       '<p class="story-summary">' + esc(c.objeto) + '</p><div class="story-source">' + esc(c.unidade_nome || c.orgao_nome) +
       (c.numero_contrato ? ' · Contrato ' + esc(c.numero_contrato) : '') + (c.motivo_alerta ? '<br>' + esc(c.motivo_alerta) : '') + '</div></div>' +
-      '<div><div class="contract-value">' + esc(dinheiro(c.valor_global)) + '</div>' + linkExterno(c.url_pncp, 'Abrir no PNCP ↗') + '</div></article>';
+      '<div><div class="contract-value">' + esc(dinheiro(c.valor_global)) + '</div><div class="contract-actions">' + linkExterno(c.url_pncp, 'Abrir no PNCP ↗') + '<button type="button" class="small-action" data-acao="editar-contrato" data-id="' + esc(c.numero_controle_pncp) + '">Editar</button></div></div></article>';
   }
   function lista(itens) { return '<div class="story-list">' + itens.join('') + '</div>'; }
   function cabecalho(sobre, titulo, sub, acoes) {
@@ -176,19 +321,29 @@
   function opcoes(pares, atual) {
     return pares.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(atual) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
   }
-  function situacao(texto, tipo) {
-    document.getElementById('sync-status').textContent = texto;
-    document.getElementById('status-dot').className = 'status-dot' + (tipo ? ' ' + tipo : '');
-  }
-  // Preenche `alvo` com a resposta, só se a pessoa ainda está na mesma tela.
-  function preencher(alvo, promessa, desenhar) {
-    var tela = estado.tela;
+  // Preenche `alvo` com a resposta, só se a pessoa ainda está na mesma tela. `reserva` são os dados
+  // guardados no aparelho: aparecem enquanto o servidor não responde e ficam se ele não responder.
+  function preencher(alvo, promessa, desenhar, reserva) {
+    var tela = estado.tela, pronto = false, provisorio = null;
+    function por(html) { alvo.innerHTML = html; pintarFila(); }
+    if (reserva) {
+      reserva.then(function (d) { if (d && !pronto && tela === estado.tela) { provisorio = d; por(desenhar(d)); } });
+    }
     return promessa.then(function (d) {
-      if (tela === estado.tela) { alvo.innerHTML = desenhar(d); }
+      pronto = true;
+      if (tela === estado.tela) { por(desenhar(d)); }
     }).catch(function (e) {
-      if (tela === estado.tela) { alvo.innerHTML = erroBox(e); }
+      pronto = true;
       if (!(e && e.status) && navigator.onLine) { console.error(e); }
+      // Sem internet o erro chega antes da cópia guardada: espera por ela.
+      return Promise.resolve(reserva).then(function (d) { return d || provisorio; }).then(function (d) { falhar(e, d); });
     });
+    function falhar(e, d) {
+      if (tela !== estado.tela) { return; }
+      if (d && !provisorio) { por(desenhar(d)); }
+      if (d) { alvo.insertAdjacentHTML('afterbegin', '<p class="notice">Sem resposta do servidor. Mostrando o que ficou guardado neste aparelho.</p>'); }
+      else { por(erroBox(e)); }
+    }
   }
 
   // ------------------------------------------------------------------ Hoje
@@ -202,20 +357,21 @@
       '<section><div class="section-title"><h2>Prioridade agora</h2><a class="text-link" href="#materias">Ver todas →</a></div><div id="h-prioridade">' + esqueleto() + '</div></section>' +
       '<section><div class="section-title"><h2>Contratos mais recentes</h2><a class="text-link" href="#contratos">Ver contratos →</a></div><div id="h-contratos">' + esqueleto() + '</div></section>' +
       '<section><div class="section-title"><h2>Fontes</h2><a class="text-link" href="#fontes">Ver fontes →</a></div><div id="h-fontes"><div class="skeleton"></div></div></section></div>';
-    var base = pautas(), stats = buscar('/api/stats');
+    var base = pautas(), stats = estatisticas(), reserva = guardado();
+    var sem = function (campo) { return reserva.then(function (g) { return g && g[campo] ? [g.pautas, g[campo]] : null; }); };
     preencher(document.getElementById('h-chegou'), Promise.all([base, stats.catch(function () { return {}; })]), function (r) {
       var marco = marcoVisita();
       var n = r[0].filter(function (p) { var d = instante(p.chegou_em); return d && d > marco.em; }).length;
       return '<div class="arrival-banner" style="margin-bottom:0"><div><strong>' + (n ? plural(n, 'pauta chegou', 'pautas chegaram') : 'Nenhuma pauta nova') + '</strong><span>' + esc(marco.texto) +
         (r[1].ultima_execucao ? ' · última varredura ' + esc(diaHora(r[1].ultima_execucao)) : '') + '</span></div>' +
         (n ? '<div class="arrival-count"><button type="button" class="button" data-acao="ja-vi">Já vi</button></div>' : '') + '</div>';
-    });
-    preencher(document.getElementById('h-prioridade'), Promise.all([base, buscar('/api/pautas/cascata')]), function (r) {
+    }, sem('stats'));
+    preencher(document.getElementById('h-prioridade'), Promise.all([base, cascata()]), function (r) {
       var porId = {}; r[0].forEach(function (p) { porId[p.id_pauta] = p; });
       var itens = (r[1].itens || []).filter(function (i) { return porId[i.id_pauta]; }).slice(0, 5);
       if (!itens.length) { return vazio('Nenhuma pauta prioritária agora', 'Nas últimas 72 horas nada passou da nota mínima. Veja todas em Matérias.'); }
       return lista(itens.map(function (i) { return cartaoPauta(porId[i.id_pauta], { motivo: i.motivo_fallback || i.por_que_importa_para_imperatriz }); }));
-    });
+    }, sem('cascata'));
     preencher(document.getElementById('h-contratos'), buscar('/api/pncp/contratos?limite=3'), function (d) {
       return d.items.length ? lista(d.items.map(cartaoContrato)) + '<p class="section-note">' + plural(d.total, 'contrato', 'contratos') + ' na base do PNCP.</p>' : vazio('Nenhum contrato na base', 'Os contratos aparecem após a sincronização com o PNCP.');
     });
@@ -254,23 +410,77 @@
       return form.elements[k].querySelector('option[value="' + f[k] + '"]').textContent;
     }).join(' · ');
   }
+  function abasMaterias(atual) {
+    return '<nav class="tabs" aria-label="Matérias">' + [['materias', 'Para ver'], ['apuracao', 'Em apuração'], ['arquivadas', 'Lidas e descartadas']].map(function (a) {
+      return '<a href="#' + a[0] + '"' + (a[0] === atual ? ' class="active" aria-current="page"' : '') + '>' + a[1] + (a[0] === 'apuracao' ? '<span data-conta-fila></span>' : '') + '</a>';
+    }).join('') + '</nav>';
+  }
   function telaMaterias() {
-    view.innerHTML = cabecalho('Pautas e notícias', 'Matérias', 'Novidades organizadas para leitura e apuração.', '<button type="button" class="button secondary" data-acao="filtrar">Filtrar</button>') +
-      '<div class="toolbar"><span class="toolbar-note" style="margin-left:0" id="m-conta" role="status">Carregando pautas…</span></div><div id="m-lista">' + esqueleto() + '</div>';
+    view.innerHTML = cabecalho('Pautas e notícias', 'Matérias', 'Marque o que já leu, descarte o que não interessa e separe o que vamos apurar.', '<button type="button" class="button secondary" data-acao="filtrar">Filtrar</button>') + abasMaterias('materias') +
+      '<div class="toolbar"><span class="toolbar-note" style="margin-left:0" id="m-conta" role="status">Carregando pautas…</span><button type="button" class="link-button" id="m-todas" data-acao="todas-lidas" hidden>Marcar todas como lidas</button></div><div id="m-lista">' + esqueleto() + '</div>';
     desenharMaterias();
   }
   function desenharMaterias() {
     preencher(document.getElementById('m-lista'), pautas(), function (todas) {
-      var itens = todas.filter(passaFiltro);
+      var chegou = agrupar(todas.filter(function (p) { return estado.novas.indexOf(p.id_pauta) >= 0; }));
+      var noTopo = {};
+      chegou.forEach(function (g) { [g.p].concat(g.grupo).forEach(function (p) { noTopo[p.id_pauta] = true; }); });
+      var topo = chegou.length ? '<div class="section-title"><h2>Chegaram agora</h2></div>' + lista(chegou.map(function (g) { return cartaoPauta(g.p, { grupo: g.grupo }); })) + '<div class="section-divider"></div>' : '';
+      var itens = todas.filter(function (p) { return !noTopo[p.id_pauta] && passaFiltro(p); });
+      naTela = Object.keys(noTopo).concat(itens.map(function (p) { return p.id_pauta; }));
+      armarTodas(false);
       if (estado.filtros.ordem === 'relevancia') {
         itens = itens.slice().sort(function (a, b) { return ((b.triagem || {}).relevancia || 0) - ((a.triagem || {}).relevancia || 0); });
       }
       var grupos = agrupar(itens);
       document.getElementById('m-conta').textContent = plural(itens.length, 'pauta', 'pautas') + (grupos.length < itens.length ? ' em ' + plural(grupos.length, 'fato', 'fatos') : '') + ' · ' + textoFiltro();
-      if (!grupos.length) { return vazio('Nenhuma pauta nesse filtro', 'Amplie o período ou limpe os filtros.'); }
-      return lista(grupos.slice(0, estado.limite).map(function (g) { return cartaoPauta(g.p, { grupo: g.grupo }); })) +
+      if (!grupos.length) { return topo || vazio('Tudo visto por aqui', 'Nada novo nesse filtro. Quando chegar matéria, ela aparece aqui.'); }
+      return topo + lista(grupos.slice(0, estado.limite).map(function (g) { return cartaoPauta(g.p, { grupo: g.grupo }); })) +
         (grupos.length > estado.limite ? '<div class="more-row"><button type="button" class="button" data-acao="mais-materias">Mostrar mais ' + Math.min(POR_VEZ, grupos.length - estado.limite) + '</button></div>' : '');
+    }, guardado().then(function (g) { return g && g.pautas; }));
+  }
+  // "Marcar todas" pede um segundo toque no mesmo botão, já com a quantidade.
+  var naTela = [], armado = null;
+  function armarTodas(sim) {
+    var b = document.getElementById('m-todas');
+    clearTimeout(armado);
+    if (!b) { return; }
+    b.hidden = !naTela.length;
+    b.dataset.armado = sim ? '1' : '';
+    b.textContent = sim ? 'Confirmar: marcar ' + plural(naTela.length, 'matéria', 'matérias') : 'Marcar todas como lidas';
+    if (sim) { armado = setTimeout(function () { armarTodas(false); }, 6000); }
+  }
+
+  // ------------------------------------------------------------------ Em apuração, lidas e descartadas
+  var ATIVOS = ['Na fila', 'Em apuração', 'Pronta'];
+  var CAMPOS_FILA = [['proxima_acao', 'Próximo passo'], ['instituicao_ou_pessoa_a_consultar', 'Quem procurar'], ['documento_necessario', 'Documento a pedir']];
+  function cartaoFila(i) {
+    var id = esc(i.id_pauta), conhecida = estado.conhecidas[i.id_pauta];
+    return '<article class="story-card fila-card"><div class="story-main"><div class="story-meta">' + selo(i.nivel_verificacao) + '<span class="section-count">' + esc(quando(i)) + '</span></div>' +
+      '<h3 class="story-title">' + (conhecida ? '<button type="button" data-pauta="' + id + '">' + esc(i.titulo_jornalistico) + '</button>' : esc(i.titulo_jornalistico)) + '</h3><div class="story-source">' + esc(i.fonte_principal) + '</div></div>' +
+      '<div class="story-actions">' + linkExterno(i.url_original, 'Fonte ↗', 'small-action') + '<button type="button" class="small-action" data-acao="rascunho" data-id="' + id + '">Rascunho</button></div>' +
+      '<form class="fila-form" data-fila="' + id + '"><label>Situação<select name="status">' + opcoes([['Na fila', 'Na fila'], ['Em apuração', 'Em apuração'], ['Pronta', 'Pronta para publicar'], ['Publicada', 'Publicada'], ['', 'Tirar da lista']], i.status_apuracao) + '</select></label>' +
+      '<details><summary>Anotações da apuração</summary>' + CAMPOS_FILA.map(function (c) { return '<label>' + c[1] + '<textarea name="' + c[0] + '" rows="2" maxlength="500">' + esc(i[c[0]]) + '</textarea></label>'; }).join('') +
+      '<button class="button primary">Salvar anotações</button></details></form></article>';
+  }
+  function telaApuracao() {
+    view.innerHTML = cabecalho('Pautas e notícias', 'Em apuração', 'O que a redação escolheu apurar.') + abasMaterias('apuracao') + '<div id="u-lista">' + esqueleto() + '</div>';
+    desenharFila();
+  }
+  function desenharFila() {
+    preencher(document.getElementById('u-lista'), Promise.all([fila(), pautas().catch(function () { return []; })]), function (r) {
+      var vivos = r[0].filter(function (i) { return ATIVOS.indexOf(i.status_apuracao) >= 0; }), fim = r[0].filter(function (i) { return i.status_apuracao === 'Publicada'; });
+      return (vivos.length ? lista(vivos.map(cartaoFila)) : vazio('Nada em apuração', 'Toque em “Apurar” numa matéria para ela entrar aqui.')) +
+        (fim.length ? '<details class="group" style="margin-top:18px"><summary>' + plural(fim.length, 'publicada', 'publicadas') + '</summary>' + lista(fim.map(cartaoFila)) + '</details>' : '');
     });
+  }
+  function telaArquivadas() {
+    view.innerHTML = cabecalho('Pautas e notícias', 'Lidas e descartadas', 'Nada é apagado: dá para voltar qualquer uma para a lista.') + abasMaterias('arquivadas') + '<div id="v-lista"></div>';
+    paginada(document.getElementById('v-lista'), '/api/pautas', { arquivadas: 'only', campos: 'painel', sort: 'recentes' }, function (p) {
+      p.arquivada = true;
+      lembrar([p]);
+      return cartaoPauta(p);
+    }, function (d) { return '<p class="section-note" role="status" style="margin-bottom:12px">' + plural(d.total, 'matéria', 'matérias') + ', das mais recentes para as mais antigas.</p>'; }, 'Nenhuma matéria lida ou descartada');
   }
 
   // ------------------------------------------------------------------ Busca (servidor: ativas e arquivadas)
@@ -307,6 +517,7 @@
           if (!d.items.length) { return; }
         }
         alvo.querySelector('[data-itens]').insertAdjacentHTML('beforeend', d.items.map(desenharItem).join(''));
+        pintarFila();
         var mais = alvo.querySelector('[data-mais]');
         mais.innerHTML = '';
         if (pg < d.total_paginas) {
@@ -346,14 +557,15 @@
     }).join('') + '</nav>';
   }
   var ORGAOS = [['', 'Todos os órgãos'], ['PMI', 'Prefeitura'], ['CMI', 'Câmara'], ['FMS', 'Fundo de Saúde'], ['FME', 'Fundo de Educação']];
-  var TEMAS = ['Alimentação', 'Obras e engenharia', 'Educação e merenda', 'Imóveis alugados e comprados', 'Advocacia e assessoria jurídica', 'Saúde e remédios', 'Limpeza e lixo', 'Veículos e transporte', 'Combustível', 'Tecnologia e sistemas', 'Shows e eventos', 'Publicidade, TV e rádio', 'Vigilância e segurança', 'Consultoria e treinamento'];
+  var TEMAS = ['Alimentação', 'Obras e engenharia', 'Educação e merenda', 'Imóveis alugados e comprados', 'Advocacia e assessoria jurídica', 'Saúde e remédios', 'Limpeza e lixo', 'Veículos e transporte', 'Combustível', 'Tecnologia e sistemas', 'Shows e eventos', 'Publicidade, TV e rádio', 'Vigilância e segurança', 'Consultoria e treinamento', 'Outros serviços e fornecimentos'];
   function telaContratos(q) {
     view.innerHTML = cabecalho('PNCP · contratos públicos', 'Contratos', 'Publicados no Portal Nacional de Contratações Públicas.') + abas('contratos') +
       '<form class="toolbar" id="c-form"><input class="search-inline" type="search" name="q" value="' + esc(q) + '" aria-label="Buscar contratos" placeholder="Fornecedor, objeto ou processo">' +
       '<select name="ano" aria-label="Ano">' + opcoes([['', 'Todos os anos'], ['2026', '2026'], ['2025', '2025'], ['2024', '2024']]) + '</select>' +
       '<select name="orgao" aria-label="Órgão">' + opcoes(ORGAOS) + '</select>' +
       '<select name="categoria" aria-label="Tema">' + opcoes([['', 'Todos os temas']].concat(TEMAS.map(function (t) { return [t, t]; }))) + '</select>' +
-      '<select name="ordem" aria-label="Ordem">' + opcoes([['recentes', 'Mais recentes'], ['maior_valor', 'Maior valor'], ['menor_valor', 'Menor valor']]) + '</select></form><div id="c-lista"></div>';
+      '<select name="ordem" aria-label="Ordem">' + opcoes([['recentes', 'Mais recentes'], ['maior_valor', 'Maior valor'], ['menor_valor', 'Menor valor']]) + '</select>' +
+      '<select name="ignorados" aria-label="Situação">' + opcoes([['', 'Dentro das contas'], ['only', 'Duplicados, fora das contas']]) + '</select></form><div id="c-lista"></div>';
     var ler = ligarFiltros(document.getElementById('c-form'), carregar);
     function carregar() {
       var f = ler();
@@ -467,21 +679,48 @@
 
   // ------------------------------------------------------------------ Mais
   function telaMais() {
-    var cartoes = [['pendencias', 'Pendências de apuração', 'O que ainda falta confirmar em cada pauta.'], ['alertas', 'Alertas', 'Pautas críticas ou para hoje, dos últimos 3 dias.'], ['clipping', 'Clipping diário', 'As pautas do dia em texto, para leitura.'], ['fontes', 'Fontes monitoradas', 'O que está funcionando e o que falhou.'],
+    var cartoes = [['atualizar', 'Atualizar dados', 'Buscar agora matérias, contratos e contas da prefeitura.'], ['pendencias', 'Pendências de apuração', 'O que ainda falta confirmar em cada pauta.'], ['alertas', 'Alertas', 'Pautas críticas ou para hoje, dos últimos 3 dias.'], ['clipping', 'Clipping diário', 'As pautas do dia em texto, para leitura.'], ['fontes', 'Fontes monitoradas', 'O que está funcionando e o que falhou.'],
       ['estatisticas', 'Estatísticas do PNCP', 'Temas, secretarias e valores para conferir.'], ['transparencia', 'Transparência', 'Receitas, despesas, pagamentos e dispensas.'], ['rio', 'Rio Tocantins', 'Situação da medição e pautas de chuva.']];
     view.innerHTML = cabecalho('Ferramentas', 'Mais', 'Fontes, apuração e recursos de apoio.') + '<div class="more-grid">' + cartoes.map(function (c) {
       return '<a class="more-card" style="color:inherit" href="#' + c[0] + '"><strong>' + c[1] + '</strong><span>' + c[2] + '</span></a>';
-    }).join('') + '<button type="button" class="more-card" data-acao="tema"><strong>Trocar tema</strong><span>Alternar entre claro e escuro.</span></button></div>' +
-      '<div class="section-divider"></div><p class="preview-note">O Pulso é uma prévia só de leitura. Para arquivar, corrigir valores, cadastrar fontes, sincronizar ou ligar notificações, use o <a href="' + RADAR_ATUAL + '">Radar atual</a>.</p>';
+    }).join('') + '<button type="button" class="more-card" data-acao="avisos"><strong>Avisos no celular</strong><span id="avisos-estado">Receber notificação quando chegar matéria ou contrato.</span></button><button type="button" class="more-card" data-acao="tema"><strong>Trocar tema</strong><span>Alternar entre claro e escuro.</span></button></div>' +
+      '<div class="section-divider"></div><p class="preview-note"><a href="/api/export/csv">Baixar as matérias em planilha</a> · <a href="' + PAINEL_ANTIGO + '">Abrir o painel antigo</a></p>';
+    rotuloAvisos();
+  }
+  // radar_push.js cuida da permissão e da inscrição; aqui fica só o botão.
+  function rotuloAvisos() {
+    var e = document.getElementById('avisos-estado');
+    if (e && window.radarPush && window.radarPush.estado()) { e.textContent = window.radarPush.estado() + '.'; }
+  }
+  var ROTULO_TAREFA = { rodando: 'Atualizando agora', na_fila: 'Na fila', erro: 'Falhou' };
+  function telaAtualizar() {
+    view.innerHTML = cabecalho('Coleta', 'Atualizar dados', 'O Radar já atualiza sozinho. Use o botão quando não quiser esperar.', '<button type="button" class="button primary" data-acao="atualizar-tudo">Atualizar agora</button>') + '<div id="z-corpo">' + esqueleto() + '</div>';
+    desenharTarefas();
+  }
+  function desenharTarefas() {
+    var alvo = document.getElementById('z-corpo'), tela = estado.tela;
+    if (!alvo) { return; }
+    esquecer(/^\/api\/auto-atualizar/);
+    preencher(alvo, buscar('/api/auto-atualizar'), function (d) {
+      var t = d.tarefas || {};
+      if (d.em_andamento) { setTimeout(function () { if (tela === estado.tela) { desenharTarefas(); } }, 8000); }
+      return lista(Object.keys(t).map(function (k) {
+        var i = t[k], ruim = i.ultima_conclusao && i.ok === false;
+        return '<article class="story-card"><div class="story-main"><div class="story-meta">' + selo(ROTULO_TAREFA[i.situacao] || (ruim ? 'Falhou' : i.ultima_conclusao ? 'Em dia' : 'Aguardando'), i.situacao === 'rodando' || i.situacao === 'na_fila' ? 'attention' : ruim || i.situacao === 'erro' ? 'urgent' : i.ultima_conclusao ? 'confirmed' : '') + '</div><h3 class="story-title">' + esc(i.rotulo || k) + '</h3><p class="story-summary">' +
+          (i.ultima_conclusao ? 'Última vez: ' + esc(diaHora(i.ultima_conclusao)) + '.' : 'Ainda não rodou desde que o servidor ligou.') + (ruim && i.erro ? ' ' + esc(i.erro) : '') + '</p></div></article>';
+      }));
+    });
   }
   function telaFontes() {
-    view.innerHTML = cabecalho('Coleta', 'Fontes monitoradas', 'As que pedem atenção vêm primeiro.') + '<div id="f-lista">' + esqueleto() + '</div>';
+    view.innerHTML = cabecalho('Coleta', 'Fontes monitoradas', 'As que pedem atenção vêm primeiro.') +
+      '<details class="group" id="f-nova"><summary>Cadastrar uma fonte</summary><form id="fonte-form" class="stack-form"><label>Nome<input name="nome" maxlength="120" required></label><label>Endereço (link)<input name="url" type="url" maxlength="500" placeholder="https://" required></label>' +
+      '<label>Prioridade<select name="prioridade">' + opcoes([['Alta', 'Alta'], ['Média', 'Média'], ['Baixa', 'Baixa']], 'Média') + '</select></label><button class="button primary">Cadastrar</button></form></details><div id="f-lista">' + esqueleto() + '</div>';
     preencher(document.getElementById('f-lista'), buscar('/api/fontes'), function (fontes) {
       return fontes.length ? lista(fontes.map(function (f) {
         var s = f.status_real || {};
         return '<article class="story-card"><div class="story-main"><div class="story-meta">' + selo(s.rotulo, s.estado === 'ok' ? 'confirmed' : s.estado === 'falhando' ? 'urgent' : 'attention') + selo(f.tipo) + '</div><h3 class="story-title">' + esc(f.nome) + '</h3>' +
           '<p class="story-summary">' + esc(s.detalhe) + '</p>' + (s.estado !== 'ok' && f.proxima_acao_recomendada ? '<div class="story-source">O que fazer: ' + esc(f.proxima_acao_recomendada) + '</div>' : '') + '</div><div class="story-actions">' + linkExterno(f.url, 'Abrir ↗', 'small-action') + '</div></article>';
-      })) : vazio('Nenhuma fonte cadastrada', 'Cadastre fontes no Radar atual.');
+      })) : vazio('Nenhuma fonte cadastrada', 'Use “Cadastrar uma fonte” acima.');
     });
   }
   function telaPendencias() {
@@ -491,8 +730,8 @@
         .sort(function (a, b) { return b.triagem.relevancia - a.triagem.relevancia; });
       if (!itens.length) { return vazio('Nenhuma pendência', 'As pautas ativas dos últimos 7 dias não têm pendência registrada.'); }
       return '<p class="section-note" style="margin-bottom:12px">' + plural(itens.length, 'pauta', 'pautas') + (itens.length > 30 ? '. Mostrando as 30 mais relevantes.' : ', das mais relevantes para as menos.') + '</p>' + lista(itens.slice(0, 30).map(function (p) {
-        return '<article class="story-card"><div class="story-main"><div class="story-meta">' + seloVerificacao(p) + '<span class="section-count">' + esc(quando(p)) + '</span></div><h3 class="story-title"><button type="button" data-pauta="' + esc(p.id_pauta) + '">' + esc(p.titulo_jornalistico) + '</button></h3><ul style="margin:0;padding-left:18px">' +
-          p.triagem.falta_confirmar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div><div class="story-actions"><button type="button" class="small-action primary" data-pauta="' + esc(p.id_pauta) + '">Dossiê</button></div></article>';
+        return '<article class="story-card" data-cartao="' + esc(p.id_pauta) + '"><div class="story-main"><div class="story-meta">' + seloVerificacao(p) + '<span class="section-count">' + esc(quando(p)) + '</span></div><h3 class="story-title"><button type="button" data-pauta="' + esc(p.id_pauta) + '">' + esc(p.titulo_jornalistico) + '</button></h3><ul style="margin:0;padding-left:18px">' +
+          p.triagem.falta_confirmar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div><div class="story-actions"><button type="button" class="small-action primary" data-pauta="' + esc(p.id_pauta) + '">Dossiê</button></div>' + botoesTriagem(p) + '</article>';
       }));
     });
   }
@@ -547,11 +786,12 @@
     }
     detalhe.scrollTop = 0;
   }
-  function fecharDetalhe() { if (detalhe.open) { history.back(); } }
+  var fechando = false;  // history.back() só fecha no próximo evento
+  function fecharDetalhe() { if (detalhe.open && !fechando) { fechando = true; history.back(); } }
   function dossiePauta(p) {
     var t = p.triagem || {}, foto = urlSegura(p.imagem_capa), falta = t.falta_confirmar || [];
     abrirDetalhe('<div class="eyebrow">' + esc(t.tema_rotulo || p.categoria || 'Pauta') + '</div><h1>' + esc(p.titulo_jornalistico) + '</h1><div class="story-meta">' +
-      selo(t.urgencia_rotulo, urgente(p) ? 'urgent' : '') + seloVerificacao(p) + (t.relevancia_faixa ? selo('Relevância ' + t.relevancia_faixa.toLowerCase() + ', ' + t.relevancia, t.relevancia_faixa === 'Alta' ? 'high' : '') : '') + (p.arquivada ? selo('Arquivada') : '') + '</div>' +
+      selo(t.urgencia_rotulo, urgente(p) ? 'urgent' : '') + seloVerificacao(p) + (t.relevancia_faixa ? selo('Relevância ' + t.relevancia_faixa.toLowerCase() + ', ' + t.relevancia, t.relevancia_faixa === 'Alta' ? 'high' : '') : '') + (p.arquivada ? selo(motivoSaida(p)) : '') + '</div>' + botoesTriagem(p) +
       '<p>' + linkExterno(p.url_original, 'Abrir matéria original ↗', 'button primary') + '</p>' +
       (foto ? '<img class="detail-photo" src="' + esc(foto) + '" alt="" referrerpolicy="no-referrer">' : '') +
       parte('Resumo', paragrafo(resumoUtil(p))) +
@@ -560,14 +800,59 @@
       parte('Fonte e local', paragrafo([p.fonte_principal, p.escopo || p.municipio, p.bairros_locais_instituicoes].filter(function (x, i, a) { return x && a.indexOf(x) === i; }).join(' · '))) +
       parte('Datas', paragrafo('Publicação: ' + (dia(p.data_publicacao) || 'não informada') + '. Fato: ' + (dia(t.data_fato) || 'não aparece no texto') + '.')) +
       parte('Evidências', paragrafo(p.evidencias_verificadas)) + parte('Ângulo sugerido', paragrafo(p.angulo_jornalistico)) + parte('Por que importa para Imperatriz', paragrafo(p.por_que_importa_para_imperatriz)) +
-      (p.arquivada ? '' : '<div class="detail-block"><a class="button" href="/?aba=feed&amp;novas=' + encodeURIComponent(p.id_pauta) + '#pautas">Abrir no Radar atual para arquivar</a></div>'));
+      '<div class="detail-block"><button type="button" class="button" data-acao="rascunho" data-id="' + esc(p.id_pauta) + '">Rascunho de matéria</button></div>');
+    pintarFila();
     var img = detalhe.querySelector('.detail-photo');
     if (img) { img.addEventListener('error', function () { img.remove(); }); }
+  }
+  function telaRascunho(id) {
+    return buscar('/api/pautas/rascunho?id=' + encodeURIComponent(id)).then(function (d) {
+      abrirDetalhe('<div class="eyebrow">Rascunho de matéria</div><h1>' + esc(d.titulo) + '</h1><p class="notice">Montado só com o que o Radar já tem. Confira tudo antes de publicar.</p>' +
+        '<textarea id="rascunho-texto" class="draft" aria-label="Texto do rascunho">' + esc(d.texto) + '</textarea><p><button type="button" class="button primary" data-acao="copiar-rascunho">Copiar texto</button></p>');
+    });
+  }
+  function editarContrato(c) {
+    var id = esc(c.numero_controle_pncp), auto = c.tema_automatico || c.categoria_tematica;
+    abrirDetalhe('<div class="eyebrow">Editar contrato</div><h1>' + esc(c.fornecedor_nome) + '</h1><p class="story-summary">' + esc(c.objeto) + '</p>' +
+      '<form id="contrato-form" class="stack-form" data-id="' + id + '"><label>Tema<select name="categoria">' + opcoes([['', 'Automático: ' + auto]].concat(TEMAS.map(function (t) { return [t, t]; })), c.tema_corrigido ? c.categoria_tematica : '') + '</select></label>' +
+      '<label>Valor em reais<input name="valor" inputmode="decimal" autocomplete="off" value="' + esc(valorCampo(c)) + '"></label>' +
+      '<label>Motivo da correção do valor<input name="justificativa" maxlength="500" value="' + esc(c.justificativa_retificacao) + '" placeholder="Ex.: conferido no contrato assinado"></label>' +
+      '<button class="button primary">Salvar</button></form>' +
+      (c.retificado ? '<div class="detail-block"><p>No PNCP consta ' + esc(dinheiro(c.valor_original_pncp)) + '.</p><p><button type="button" class="button" data-acao="valor-original" data-id="' + id + '">Voltar ao valor do PNCP</button></p></div>' : '') +
+      '<div class="detail-block"><h3>Contrato duplicado?</h3><p>' + (c.ignorado ? 'Este contrato está fora das listas e das somas.' : 'Ele sai das listas e das somas, mas não é apagado.') + '</p><p><button type="button" class="button" data-acao="' + (c.ignorado ? 'contrato-volta' : 'contrato-duplicado') + '" data-id="' + id + '">' + (c.ignorado ? 'Devolver às contas' : 'É duplicado, tirar das contas') + '</button></p></div>');
+  }
+  function valorCampo(c) { return Number(c.valor_global || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  // O servidor devolve o contrato já corrigido: troca nos cartões e descarta somas e listas antigas.
+  function contratoMudou(c) {
+    estado.contratos[c.numero_controle_pncp] = c;
+    esquecer(/^\/api\/(pncp|transparencia)/);
+    document.querySelectorAll('[data-cartao-contrato="' + CSS.escape(c.numero_controle_pncp) + '"]').forEach(function (e) { e.outerHTML = cartaoContrato(c); });
+    return c;
+  }
+  function salvarContrato(form) {
+    var c = estado.contratos[form.dataset.id], v = Object.fromEntries(new FormData(form)), passo = Promise.resolve(), mudou = false, ctrl = c.numero_controle_pncp;
+    if (v.categoria !== (c.tema_corrigido ? c.categoria_tematica : '')) {
+      mudou = true;
+      passo = passo.then(function () { return gravar('/api/pncp/tema', { numero_controle_pncp: ctrl, categoria: v.categoria }); }).then(function (r) { contratoMudou(r.contrato); });
+    }
+    if (v.valor.trim() !== valorCampo(c) || (c.retificado && v.justificativa.trim() !== c.justificativa_retificacao)) {
+      mudou = true;
+      passo = passo.then(function () { return gravar('/api/pncp/retificar', { numero_controle_pncp: ctrl, valor_corrigido: v.valor, justificativa: v.justificativa }); }).then(function (r) { contratoMudou(r.contrato); });
+    }
+    if (!mudou) { avisar('Nada mudou neste contrato.'); return Promise.resolve(); }
+    return passo.then(function () { dossieContrato(estado.contratos[ctrl]); avisar('Contrato corrigido.'); });
+  }
+  function duplicado(id, volta) {
+    return gravar('/api/pncp/ignorar', volta ? { numero_controle_pncp: id, restaurar: true } : { numero_controle_pncp: id }).then(function (r) {
+      contratoMudou(r.contrato);
+      fecharDetalhe();
+      avisar(volta ? 'O contrato voltou para as contas.' : 'Contrato fora das contas.', volta ? null : function () { duplicado(id, true).catch(falhou); });
+    });
   }
   function dossieContrato(c) {
     abrirDetalhe('<div class="eyebrow">' + esc(c.categoria_tematica || 'Contrato') + '</div><h1>' + esc(c.fornecedor_nome) + '</h1><p class="contract-value">' + esc(dinheiro(c.valor_global)) + '</p>' +
       (c.retificado ? '<p class="notice">Valor corrigido pela redação. No PNCP consta ' + esc(dinheiro(c.valor_original_pncp)) + '. ' + esc(c.justificativa_retificacao) + '</p>' : '') +
-      '<p>' + linkExterno(c.url_pncp, 'Abrir no PNCP ↗', 'button primary') + '</p>' + parte('Objeto', paragrafo(c.objeto)) + parte('Órgão', paragrafo([c.orgao_nome, c.unidade_nome].filter(Boolean).join(' · '))) +
+      '<div class="button-row">' + linkExterno(c.url_pncp, 'Abrir no PNCP ↗', 'button primary') + '<button type="button" class="button" data-acao="editar-contrato" data-id="' + esc(c.numero_controle_pncp) + '">Editar contrato</button></div>' + parte('Objeto', paragrafo(c.objeto)) + parte('Órgão', paragrafo([c.orgao_nome, c.unidade_nome].filter(Boolean).join(' · '))) +
       parte('Identificação', paragrafo('Documento do fornecedor: ' + (c.fornecedor_cnpj || 'não informado') + '\nContrato: ' + (c.numero_contrato || 'não informado') + '\nProcesso: ' + (c.processo || 'não informado') + '\nControle PNCP: ' + c.numero_controle_pncp)) +
       parte('Datas', paragrafo('Assinatura: ' + (dia(c.data_assinatura) || 'não informada') + '\nPublicação: ' + (dia(c.data_publicacao) || 'não informada') + '\nVigência: ' + (dia(c.data_vigencia_inicio) || '?') + ' a ' + (dia(c.data_vigencia_fim) || '?'))));
   }
@@ -575,12 +860,16 @@
   // ------------------------------------------------------------------ navegação
   // tela: [desenhar, item do menu que fica aceso]
   var TELAS = {
-    hoje: [telaHoje, 'hoje'], materias: [telaMaterias, 'materias'], busca: [telaBusca, 'materias'], contratos: [telaContratos, 'contratos'], estatisticas: [telaEstatisticas, 'contratos'],
+    hoje: [telaHoje, 'hoje'], materias: [telaMaterias, 'materias'], busca: [telaBusca, 'materias'], apuracao: [telaApuracao, 'materias'], arquivadas: [telaArquivadas, 'materias'], contratos: [telaContratos, 'contratos'], estatisticas: [telaEstatisticas, 'contratos'],
     transparencia: [telaTransparencia, 'contratos'], pagamentos: [telaPagamentos, 'contratos'], dispensas: [telaDispensas, 'contratos'], mais: [telaMais, 'mais'], fontes: [telaFontes, 'mais'],
-    pendencias: [telaPendencias, 'mais'], alertas: [telaAlertas, 'mais'], clipping: [telaClipping, 'mais'], rio: [telaRio, 'mais']
+    pendencias: [telaPendencias, 'mais'], alertas: [telaAlertas, 'mais'], clipping: [telaClipping, 'mais'], rio: [telaRio, 'mais'], atualizar: [telaAtualizar, 'mais']
   };
+  // Âncoras dos links antigos e das notificações.
+  var APELIDOS = { pautas: 'materias', pncp: 'contratos' };
   function navegar() {
-    var partes = location.hash.slice(1).split('/'), nome = Object.prototype.hasOwnProperty.call(TELAS, partes[0]) ? partes[0] : 'hoje', arg = '';
+    var partes = location.hash.slice(1).split('/');
+    partes[0] = APELIDOS[partes[0]] || partes[0];
+    var nome = Object.prototype.hasOwnProperty.call(TELAS, partes[0]) ? partes[0] : 'hoje', arg = '';
     try { arg = decodeURIComponent(partes.slice(1).join('/')); } catch (e) { arg = ''; }
     estado.tela++;
     if (nome !== 'busca') { campoBusca.value = ''; }
@@ -590,6 +879,7 @@
       if (on) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
     });
     TELAS[nome][0](arg);
+    pintarFila();
     var abaAtiva = view.querySelector('.tabs .active');
     if (abaAtiva) { abaAtiva.parentNode.scrollLeft = abaAtiva.offsetLeft - abaAtiva.parentNode.offsetLeft - 16; }
     window.scrollTo(0, 0);
@@ -606,6 +896,39 @@
     'ja-vi': function () { guardar(VISTO_KEY, new Date().toISOString()); telaHoje(); },
     'mais-materias': function () { estado.limite += POR_VEZ; desenharMaterias(); },
     'fechar-detalhe': fecharDetalhe,
+    lida: function (b) { ocupar(b, tirarDaLista(idsDoFato(b.dataset.id), 'Lida')); },
+    descartar: function (b) { ocupar(b, tirarDaLista(idsDoFato(b.dataset.id), 'Descartada')); },
+    devolver: function (b) { ocupar(b, devolver([b.dataset.id])); },
+    'todas-lidas': function (b) {
+      if (!b.dataset.armado) { armarTodas(true); return; }
+      ocupar(b, tirarDaLista(naTela.slice(), 'Lida'));
+    },
+    apurar: function (b) {
+      var id = b.dataset.id, antes = naFila(id);
+      ocupar(b, mudarFila(id, antes ? '' : 'Em apuração').then(function () {
+        if (antes) { avisar('Saiu da lista Em apuração.', function () { mudarFila(id, antes.status_apuracao).catch(falhou); }); }
+        else { avisar('Entrou na lista Em apuração.', function () { if (detalhe.open) { detalhe.close(); } location.hash = '#apuracao'; }, 'Ver lista'); }
+      }));
+    },
+    rascunho: function (b) { ocupar(b, telaRascunho(b.dataset.id)); },
+    'copiar-rascunho': function () {
+      var t = document.getElementById('rascunho-texto');
+      navigator.clipboard.writeText(t.value).then(function () { avisar('Texto copiado.'); }).catch(function () { t.select(); avisar('Texto selecionado: use Copiar do aparelho.'); });
+    },
+    'editar-contrato': function (b) { editarContrato(estado.contratos[b.dataset.id]); },
+    'valor-original': function (b) {
+      ocupar(b, gravar('/api/pncp/retificar', { numero_controle_pncp: b.dataset.id, restaurar: true }).then(function (r) { dossieContrato(contratoMudou(r.contrato)); avisar('Voltou ao valor do PNCP.'); }));
+    },
+    'contrato-duplicado': function (b) { ocupar(b, duplicado(b.dataset.id, false)); },
+    'contrato-volta': function (b) { ocupar(b, duplicado(b.dataset.id, true)); },
+    'atualizar-tudo': function (b) {
+      ocupar(b, gravar('/api/auto-atualizar', { forcar: true, consultas_adicionais: window.getSavedKeywords() }).then(function (d) {
+        avisar(d.desabilitada ? 'A atualização está desligada no servidor.' : 'Atualização começou. Leva alguns minutos e você pode sair desta tela.');
+        desenharTarefas();
+        if (window.radarAutoAtualizar) { window.radarAutoAtualizar(); }
+      }));
+    },
+    avisos: function () { if (window.radarPush) { window.radarPush.abrir(); } },
     filtrar: function () {
       var form = document.getElementById('filter-form');
       Object.keys(estado.filtros).forEach(function (k) { form.elements[k].value = estado.filtros[k]; });
@@ -616,9 +939,38 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-acao],[data-pauta],[data-contrato]');
     if (!b) { return; }
-    if (b.dataset.acao) { ACOES[b.dataset.acao](); return; }
+    if (b.dataset.acao) { ACOES[b.dataset.acao](b); return; }
     if (b.dataset.pauta && estado.conhecidas[b.dataset.pauta]) { dossiePauta(estado.conhecidas[b.dataset.pauta]); return; }
     if (b.dataset.contrato && estado.contratos[b.dataset.contrato]) { dossieContrato(estado.contratos[b.dataset.contrato]); }
+  });
+  document.addEventListener('submit', function (e) {
+    var f = e.target, botao = f.querySelector('button:not([type])');
+    if (f.dataset.fila) {
+      e.preventDefault();
+      var v = Object.fromEntries(new FormData(f)), status = v.status;
+      delete v.status;
+      ocupar(botao, mudarFila(f.dataset.fila, status, v).then(function () { avisar('Anotações salvas.'); }));
+    } else if (f.id === 'contrato-form') {
+      e.preventDefault();
+      ocupar(botao, salvarContrato(f));
+    } else if (f.id === 'fonte-form') {
+      e.preventDefault();
+      ocupar(botao, gravar('/api/fontes', Object.fromEntries(new FormData(f))).then(function () {
+        esquecer(/^\/api\/(fontes|stats)/);
+        telaFontes();
+        avisar('Fonte cadastrada. Entra na próxima coleta.');
+      }));
+    }
+  });
+  document.addEventListener('change', function (e) {
+    var f = e.target.name === 'status' && e.target.closest('[data-fila]');
+    if (!f) { return; }
+    var id = f.dataset.fila, antes = (estado.fila[id] || {}).status_apuracao, novo = e.target.value;
+    e.target.disabled = true;
+    mudarFila(id, novo).then(function () {
+      desenharFila();
+      avisar(novo ? 'Situação: ' + novo + '.' : 'Saiu da lista Em apuração.', function () { mudarFila(id, antes).then(desenharFila).catch(falhou); });
+    }).catch(function (erro) { e.target.disabled = false; e.target.value = antes; falhou(erro); });
   });
   filtroDialog.addEventListener('close', function () {
     var form = document.getElementById('filter-form');
@@ -630,7 +982,7 @@
   });
   detalhe.addEventListener('cancel', function (e) { e.preventDefault(); fecharDetalhe(); });
   detalhe.addEventListener('click', function (e) { if (e.target === detalhe) { fecharDetalhe(); } });
-  window.addEventListener('popstate', function () { if (detalhe.open) { detalhe.close(); } });
+  window.addEventListener('popstate', function () { fechando = false; if (detalhe.open) { detalhe.close(); } });
   window.addEventListener('hashchange', navegar);
 
   var esperaBusca;
@@ -648,14 +1000,31 @@
   });
 
   aplicarTema(lido(TEMA_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  // radar_auto.js pede a atualização ao abrir e chama estas funções quando chega dado novo.
+  function chegouDado() {
+    esquecer(/^\/api\//);
+    estado.saiu = {};
+    // Só redesenha se ninguém está lendo, digitando ou com algo aberto.
+    if (window.scrollY < 40 && !document.querySelector('dialog[open]') && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') && /^#?(hoje|materias|alertas)?$/.test(location.hash)) { navegar(); }
+    pautas().then(marcarSino).catch(function () { /* a tela já mostra o erro */ });
+  }
+  window.loadAllData = chegouDado;
+  window.loadPncpSummary = function () { esquecer(/^\/api\/(pncp|transparencia|stats)/); };
+  window.loadTransparenciaView = window.loadPncpSummary;
+  window.getSavedKeywords = function () {
+    try { var k = JSON.parse(lido('radar_itz_keywords') || '[]'); return Array.isArray(k) ? k : []; } catch (e) { return []; }
+  };
+  document.addEventListener('radar-push-estado', rotuloAvisos);
+  function marcarSino(t) { document.getElementById('notify-dot').hidden = !t.some(emAlerta); }
+
+  // Links antigos (?aba=...) e das notificações (?novas=ID1,ID2#pautas): vira a tela certa e sai da barra.
+  (function () {
+    var q = new URLSearchParams(location.search), aba = q.get('aba');
+    estado.novas = (q.get('novas') || '').split(',').filter(function (id) { return /^[A-Za-z0-9_-]{1,64}$/.test(id); }).slice(0, 50);
+    var tela = estado.novas.length ? 'materias' : location.hash.slice(1) || { pncp: 'contratos', transparencia: 'transparencia' }[aba] || 'hoje';
+    if (location.search || estado.novas.length) { history.replaceState(null, '', location.pathname + '#' + tela); }
+  })();
   navegar();
-  buscar('/api/auto-atualizar').then(function (d) {
-    var rodando = d.tarefa_atual && (d.tarefas || {})[d.tarefa_atual];
-    var erro = Object.keys(d.tarefas || {}).filter(function (k) { return d.tarefas[k].situacao === 'erro'; })[0];
-    if (rodando) { situacao('Atualizando: ' + rodando.rotulo); }
-    else if (d.habilitada === false) { situacao('Atualização automática desligada', 'offline'); }
-    else if (erro) { situacao('Falhou: ' + d.tarefas[erro].rotulo, 'error'); }
-    else { situacao('Atualização automática ligada'); }
-  }).catch(function () { situacao('Sem resposta do servidor', 'offline'); });
-  pautas().then(function (t) { document.getElementById('notify-dot').hidden = !t.some(emAlerta); }).catch(function () { /* a tela já mostra o erro */ });
+  fila().then(pintarFila).catch(function () { /* a lista em apuração mostra o erro quando aberta */ });
+  pautas().then(marcarSino).catch(function () { /* a tela já mostra o erro */ });
 })();

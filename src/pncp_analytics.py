@@ -98,7 +98,8 @@ _CLASSIFICATION_RULES: List[Tuple[str, Tuple[str, ...]]] = [
             "divulgacao institucional",
             "veiculacao",
             "emissora",
-            "radio",
+            "radio ",
+            "radios ",
             "televisao",
             "midia",
             "outdoor",
@@ -440,6 +441,26 @@ def is_fornecedor_cpf(cnpj_or_cpf: str) -> bool:
     return 1 <= len(digits) <= 11
 
 
+def _padrao(keywords: Tuple[str, ...]) -> "re.Pattern[str]":
+    """Casa só no começo de palavra ("fornecimento" não é "cimento"); termo com espaço no fim exige
+    a palavra inteira ("radio " não casa com "radiologia")."""
+    termos = (re.escape(k.strip()) + (r"(?![a-z0-9])" if k.endswith(" ") else "") for k in keywords)
+    return re.compile(r"(?<![a-z0-9])(?:" + "|".join(termos) + ")")
+
+
+_EXAME_IMAGEM = re.compile(r"(?<![a-z0-9])(?:radiolog|radiograf|raios?[ -]x(?![a-z0-9])|tomograf|mamograf|ultrassonograf)")
+_PADROES_CLASSIFICACAO = [(categoria, _padrao(keywords)) for categoria, keywords in _CLASSIFICATION_RULES]
+
+
+def aplicar_tema_manual(row: Dict[str, Any], tema: Optional[str]) -> Dict[str, Any]:
+    """Põe o tema no contrato: o corrigido pela redação vale mais que o automático."""
+    automatico = classify_pncp_contrato(row)
+    row["tema_corrigido"] = bool(tema)
+    row["tema_automatico"] = automatico
+    row["categoria_tematica"] = tema or automatico
+    return row
+
+
 def classify_pncp_contrato(row: Dict[str, Any]) -> str:
     """Classifica um contrato do PNCP em uma das 14 categorias temáticas ou fallback."""
     obj_text = normalize_text_for_matching(row.get("objeto") or "")
@@ -451,6 +472,10 @@ def classify_pncp_contrato(row: Dict[str, Any]) -> str:
         and "educacao" in uni_text
     ):
         return "Educação e merenda"
+
+    # Exames de imagem são da Saúde mesmo quando o texto cita instalação, manutenção ou engenharia
+    if _EXAME_IMAGEM.search(obj_text):
+        return "Saúde e remédios"
 
     # 2. Fundação Cultural com contratação artística / cultural / festividade
     if "fundacao cultural" in uni_text and any(
@@ -477,9 +502,9 @@ def classify_pncp_contrato(row: Dict[str, Any]) -> str:
     # Evita que contratos genéricos de mão de obra terceirizada caiam por acidente em Obras
     obj_no_mao = obj_text.replace("mao de obra", " ")
 
-    for categoria, keywords in _CLASSIFICATION_RULES:
+    for categoria, padrao in _PADROES_CLASSIFICACAO:
         haystack = obj_no_mao if categoria == "Obras e engenharia" else obj_text
-        if any(kw in haystack for kw in keywords):
+        if padrao.search(haystack):
             return categoria
 
     # 3. Fallback pela secretaria/unidade quando o objeto é genérico

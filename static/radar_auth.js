@@ -98,7 +98,8 @@
       fundo.querySelector('[data-cancelar]').addEventListener('click', function () { fechar(''); });
       fundo.addEventListener('click', function (e) { if (e.target === fundo) { fechar(''); } });
       document.addEventListener('keydown', aoTeclar, true);
-      document.body.appendChild(fundo);
+      // Diálogo aberto cobre a página: a janela da senha precisa ficar dentro dele.
+      (document.querySelector('dialog[open]') || document.body).appendChild(fundo);
       setTimeout(function () { campo.focus(); }, 0);
     });
     return pedidoAberto;

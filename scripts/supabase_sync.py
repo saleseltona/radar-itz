@@ -69,6 +69,12 @@ TABLE_SPECS: List[Dict[str, Any]] = [
         "strip_id": False,
     },
     {
+        "table": "pncp_temas",
+        "key_cols": ("numero_controle_pncp",),
+        "on_conflict": "numero_controle_pncp",
+        "strip_id": False,
+    },
+    {
         "table": "pncp_contratos",
         "key_cols": ("numero_controle_pncp",),
         "on_conflict": "numero_controle_pncp",
@@ -318,7 +324,7 @@ def main() -> int:
         return 1
 
     if args.only_pncp:
-        selected_tables = ["pncp_retificacoes", "pncp_ignorados", "pncp_contratos"]
+        selected_tables = ["pncp_retificacoes", "pncp_ignorados", "pncp_temas", "pncp_contratos"]
     elif args.only_fiorilli:
         selected_tables = [
             "fiorilli_receitas",

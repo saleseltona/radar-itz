@@ -12,6 +12,7 @@ import io
 import json
 import os
 import tempfile
+from datetime import datetime, timedelta
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -536,7 +537,7 @@ class TestRadarPautasImperatriz(unittest.TestCase):
                 "data_assinatura": "2026-11-01",
                 "data_publicacao": "2026-11-02",
                 "data_vigencia_inicio": "2026-11-01",
-                "data_vigencia_fim": "2026-12-15",
+                "data_vigencia_fim": (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d"),
                 "url_pncp": f"https://pncp.gov.br/{ctrl}",
             }
             for ctrl, doc, forn, uni, obj, val, _ in amostras
