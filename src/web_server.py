@@ -322,6 +322,21 @@ class RadarAPIHandler(RotasPautas, RotasPncp, RotasTransparencia, BaseHTTPReques
             self.wfile.write(html_bytes)
             return
 
+        # 1.0 Prévia do visual novo (Pulso): página à parte, só de leitura; o painel em "/" não muda.
+        if path in ("/pulso", "/pulso/"):
+            pagina = resolve_static_file("pulso/index.html")
+            if pagina is None:
+                self.send_error(404, "Prévia não encontrada")
+                return
+            html_bytes = pagina.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", PAINEL_CSP)
+            self.send_header("Content-Length", str(len(html_bytes)))
+            self.end_headers()
+            self.wfile.write(html_bytes)
+            return
+
         # 1.1 Arquivos estáticos
         if path.startswith("/static/"):
             rel_name = path[len("/static/"):].lstrip("/")
