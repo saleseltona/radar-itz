@@ -93,6 +93,12 @@ class RotasPautas:
                 except ValueError:
                     pass
             pautas = filtradas
+        # As arquivadas são milhares e não precisam de grupo: só a página pedida é classificada.
+        limite_str = query.get("limite", [""])[0].strip()
+        envelope = None
+        if limite_str and arq_mode == "only" and not por_relevancia:
+            envelope = paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str)
+            pautas = envelope["items"]
         # Triagem em três eixos (relevância, urgência, verificação), calculada na leitura: não grava
         # nada e não muda a nota antiga. Ver src/triagem.py.
         hoje = hoje_imperatriz()
@@ -114,7 +120,9 @@ class RotasPautas:
                 # Quando a pauta chegou ao Radar (1ª coleta), com fuso: o painel põe as que chegaram
                 # nas últimas horas no topo do feed, que é o que a notificação avisou.
                 p["chegou_em"] = chegou_em_utc(p.get("data_hora_coleta"))
-        limite_str = query.get("limite", [""])[0].strip()
+        if envelope is not None:
+            self.send_json_response(dict(envelope, items=pautas))
+            return
         if limite_str:
             self.send_json_response(paginar_lista(pautas, query.get("pagina", ["1"])[0], limite_str))
             return
