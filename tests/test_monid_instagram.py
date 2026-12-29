@@ -116,6 +116,15 @@ class TestColetaPeloMonid(unittest.TestCase):
         _, ler = self.coletar([])
         ler.assert_called_once()
 
+    def test_recarregar_o_cadastro_nao_zera_o_intervalo(self) -> None:
+        # Toda varredura relê o fontes.csv antes de coletar.
+        self.coletar([])
+        with mock.patch.dict(os.environ, self.env):
+            self.sm.load_sources()
+        self.assertIn("Ativa", self.fonte()["situacao_funcionamento"])
+        _, ler = self.coletar([])
+        ler.assert_not_called()
+
     def test_falha_geral_grava_um_erro_so_e_esconde_a_chave(self) -> None:
         self.coletar(mi.MonidError(f"HTTP 401 {CHAVE}", afeta_todos=True))
         self.assertEqual(self._count("erros_coleta"), 1)

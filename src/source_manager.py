@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
+from src import monid_instagram
 from src.config import FONTES_CSV_PATH, mask_secrets
 from src.database import RadarDatabase
 
@@ -148,6 +149,12 @@ class SourceManager:
             # Vazio mantém a origem já gravada (a fonte do painel não vira 'csv' por engano).
             "origem": origem,
         }
+        if is_instagram and monid_instagram.chave():
+            # Vazio mantém o que a última leitura gravou: o intervalo entre leituras depende do método
+            # e, entre uma leitura e outra, a fonte continua mostrando a situação real.
+            for campo in ("situacao_funcionamento", "metodo_acesso", "observacoes_limitacoes",
+                          "proxima_acao_recomendada"):
+                dados_completos[campo] = ""
         self.db.upsert_fonte(dados_completos)
 
     def register_new_source(
